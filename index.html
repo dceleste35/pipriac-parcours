@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Points du parcours de Pipriac</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: one column of field cards, each pairing what a marshal reads (place, coordinates, links) with what he sees (the spot from above). */
+:root {
+  --bg: #f4f3f6; --surface: #ffffff; --ink: #1c1a20; --muted: #625d6a; --line: #e2dfe7;
+  --link: #5b2a7e; --chip: #ebe7f0;
+  --badge-violet: #6b2c8f; --badge-violet-ink: #ffffff; --badge-jaune: #f2cf45; --badge-jaune-ink: #3a2d00;
+  --display: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+  --text: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --data: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #141217; --surface: #1d1a22; --ink: #f0edf4; --muted: #a59fae; --line: #302b37; --link: #c9a6e6; --chip: #2a2531; color-scheme: dark;
+} }
+:root[data-theme="dark"] { --bg: #141217; --surface: #1d1a22; --ink: #f0edf4; --muted: #a59fae; --line: #302b37; --link: #c9a6e6; --chip: #2a2531; color-scheme: dark; }
+body { background: var(--bg); color: var(--ink); font: 400 15px/1.55 var(--text); }
+.wrap { max-width: 1040px; margin: 0 auto; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
+.wrap > * { min-width: 0; }
+.eyebrow { margin: 0; font: 600 12px/1 var(--text); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { margin: 6px 0 0; font: 700 clamp(30px, 6vw, 44px)/1.05 var(--display); text-wrap: balance; }
+.lead { margin: 10px 0 0; max-width: 62ch; font-size: 16px; }
+.note { margin: 8px 0 0; max-width: 66ch; color: var(--muted); font-size: 14px; }
+.top { display: grid; gap: 4px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+button { font: 600 14px/1 var(--text); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.map { margin: 0; display: grid; gap: 6px; }
+.map img { width: 100%; max-width: 560px; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.map figcaption, .shot figcaption { color: var(--muted); font-size: 13px; }
+.jump { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-width: 34px; height: 34px; padding: 0 8px; display: inline-grid; place-items: center; border-radius: 17px; font: 700 15px/1 var(--display); text-decoration: none; }
+.chip.violet { background: var(--badge-violet); color: var(--badge-violet-ink); }
+.chip.jaune { background: var(--badge-jaune); color: var(--badge-jaune-ink); }
+.chip.depart { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.point { scroll-margin-top: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 760px) { .point { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); align-items: start; padding: 20px; } }
+.head { display: flex; gap: 12px; align-items: center; }
+.head h2 { margin: 0; font: 700 24px/1.1 var(--display); }
+.lieu { margin: 2px 0 0; }
+.badge { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font: 700 22px/1 var(--display); }
+.badge.violet { background: var(--badge-violet); color: var(--badge-violet-ink); }
+.badge.jaune { background: var(--badge-jaune); color: var(--badge-jaune-ink); }
+.badge.depart { background: var(--surface); border: 7px solid var(--ink); width: 34px; height: 34px; margin: 5px; }
+.coords { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.coords code { font: 500 17px/1.3 var(--data); font-variant-numeric: tabular-nums; background: var(--chip); padding: 7px 10px; border-radius: 8px; user-select: all; }
+.dms { margin: 6px 0 0; color: var(--muted); font: 500 13px/1.4 var(--data); }
+.links { margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.links a { color: var(--link); font-weight: 600; text-underline-offset: 3px; }
+.photos { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 560px) { .photos.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.shot { margin: 0; display: grid; gap: 6px; }
+.shot img { width: 100%; height: auto; border-radius: 8px; display: block; }
+.photos:not(.two) .shot img { max-width: 460px; }
+.shot.street img { aspect-ratio: 1 / 1; object-fit: cover; }
+details { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+summary { cursor: pointer; font-weight: 600; }
+pre { margin: 12px 0 0; overflow-x: auto; font: 500 12.5px/1.6 var(--data); }
+footer { color: var(--muted); font-size: 13px; max-width: 70ch; }
+</style>
+<style>:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); } body { margin: 0; } img { max-width: 100%; } [hidden] { display: none !important; }</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <p class="eyebrow">Pipriac · course et marches</p>
+    <h1>Points du parcours de Pipriac</h1>
+    <p class="lead">Les 18 points numérotés de la carte et le départ, avec leur position GPS et une vue de chaque emplacement.</p>
+    <p class="note">Les positions ont été lues sur la carte, calée sur OpenStreetMap à 3 m près, puis placées sur le carrefour que couvre chaque pastille. Gardez une marge d'une dizaine de mètres : la vue du ciel de chaque point permet de vérifier.</p>
+    <div class="bar"><button type="button" class="copy" data-copy-from="csv">Copier toutes les coordonnées</button><span class="note" id="copy-status" role="status"></span></div>
+  </header>
+  <figure class="map"><img src="img/carte.jpg" width="1093" height="1257" alt="La carte d'origine du parcours de Pipriac, avec ses 18 points numérotés"><figcaption>La carte d'origine.</figcaption></figure>
+  <nav class="jump" aria-label="Aller au point"><a href="#p-depart" class="chip depart">D/A</a><a href="#p-1" class="chip violet">1</a><a href="#p-2" class="chip violet">2</a><a href="#p-3" class="chip violet">3</a><a href="#p-4" class="chip violet">4</a><a href="#p-5" class="chip violet">5</a><a href="#p-6" class="chip violet">6</a><a href="#p-7" class="chip violet">7</a><a href="#p-8" class="chip violet">8</a><a href="#p-9" class="chip violet">9</a><a href="#p-10" class="chip violet">10</a><a href="#p-11" class="chip violet">11</a><a href="#p-12" class="chip violet">12</a><a href="#p-13" class="chip violet">13</a><a href="#p-14" class="chip violet">14</a><a href="#p-15" class="chip jaune">15</a><a href="#p-16" class="chip jaune">16</a><a href="#p-17" class="chip jaune">17</a><a href="#p-18" class="chip jaune">18</a></nav>
+  
+<article class="point" id="p-depart">
+  <div class="info">
+    <div class="head"><span class="badge depart" aria-hidden="true"></span><div><h2>Départ et arrivée</h2><p class="lieu">Départ / arrivée, rue Saint-Vincent</p></div></div>
+    <div class="coords"><code id="c-depart">47.807990, -1.940241</code><button type="button" class="copy" data-copy="47.807990, -1.940241" data-target="c-depart">Copier</button></div>
+    <p class="dms">47°48′28,8″ N · 1°56′24,9″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.807990,-1.940241" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.807990,-1.940241" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.807990,-1.940241&amp;q=Départ+et+arrivée" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-depart.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du départ et arrivée"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-1">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">1</span><div><h2>Point 1</h2><p class="lieu">Carrefour rue de l&#x27;Avenir / rue Chirpar</p></div></div>
+    <div class="coords"><code id="c-1">47.808556, -1.941859</code><button type="button" class="copy" data-copy="47.808556, -1.941859" data-target="c-1">Copier</button></div>
+    <p class="dms">47°48′30,8″ N · 1°56′30,7″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.808556,-1.941859" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.808556,-1.941859" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.808556,-1.941859&amp;q=Point+1" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-1.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 1"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-2">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">2</span><div><h2>Point 2</h2><p class="lieu">Carrefour rue de l&#x27;Avenir / rue des Buttes du Clos</p></div></div>
+    <div class="coords"><code id="c-2">47.808612, -1.939524</code><button type="button" class="copy" data-copy="47.808612, -1.939524" data-target="c-2">Copier</button></div>
+    <p class="dms">47°48′31,0″ N · 1°56′22,3″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.808612,-1.939524" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.808612,-1.939524" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.808612,-1.939524&amp;q=Point+2" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-2.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 2"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-3">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">3</span><div><h2>Point 3</h2><p class="lieu">Carrefour rue de la Connelais / rue de la Prairie / rue des Buttes du Clos</p></div></div>
+    <div class="coords"><code id="c-3">47.811477, -1.939725</code><button type="button" class="copy" data-copy="47.811477, -1.939725" data-target="c-3">Copier</button></div>
+    <p class="dms">47°48′41,3″ N · 1°56′23,0″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.811477,-1.939725" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.811477,-1.939725" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.811477,-1.939725&amp;q=Point+3" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-3.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 3"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-4">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">4</span><div><h2>Point 4</h2><p class="lieu">Carrefour rue de la Connelais / rue des Ruettes</p></div></div>
+    <div class="coords"><code id="c-4">47.813589, -1.935128</code><button type="button" class="copy" data-copy="47.813589, -1.935128" data-target="c-4">Copier</button></div>
+    <p class="dms">47°48′48,9″ N · 1°56′06,5″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.813589,-1.935128" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.813589,-1.935128" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.813589,-1.935128&amp;q=Point+4" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-4.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 4"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-5">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">5</span><div><h2>Point 5</h2><p class="lieu">Carrefour rue des Ruettes / rue du Pré aux Chênes</p></div></div>
+    <div class="coords"><code id="c-5">47.811087, -1.934281</code><button type="button" class="copy" data-copy="47.811087, -1.934281" data-target="c-5">Copier</button></div>
+    <p class="dms">47°48′39,9″ N · 1°56′03,4″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.811087,-1.934281" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.811087,-1.934281" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.811087,-1.934281&amp;q=Point+5" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-5.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 5"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-6">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">6</span><div><h2>Point 6</h2><p class="lieu">Carrefour rue de l&#x27;Avenir / rue des Ruettes / rue des Vallées du Couchant</p></div></div>
+    <div class="coords"><code id="c-6">47.810063, -1.933167</code><button type="button" class="copy" data-copy="47.810063, -1.933167" data-target="c-6">Copier</button></div>
+    <p class="dms">47°48′36,2″ N · 1°55′59,4″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.810063,-1.933167" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.810063,-1.933167" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.810063,-1.933167&amp;q=Point+6" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-6.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 6"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-7">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">7</span><div><h2>Point 7</h2><p class="lieu">Carrefour rue de l&#x27;Horizon / rue des Vallées du Couchant / rue du Blé Noir</p></div></div>
+    <div class="coords"><code id="c-7">47.807793, -1.928243</code><button type="button" class="copy" data-copy="47.807793, -1.928243" data-target="c-7">Copier</button></div>
+    <p class="dms">47°48′28,1″ N · 1°55′41,7″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.807793,-1.928243" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.807793,-1.928243" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.807793,-1.928243&amp;q=Point+7" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-7.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 7"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-8">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">8</span><div><h2>Point 8</h2><p class="lieu">Carrefour rue du Blé Noir / rue du Docteur Le Rouzic</p></div></div>
+    <div class="coords"><code id="c-8">47.804269, -1.929155</code><button type="button" class="copy" data-copy="47.804269, -1.929155" data-target="c-8">Copier</button></div>
+    <p class="dms">47°48′15,4″ N · 1°55′45,0″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.804269,-1.929155" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.804269,-1.929155" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.804269,-1.929155&amp;q=Point+8" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-8.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 8"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-9">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">9</span><div><h2>Point 9</h2><p class="lieu">Carrefour rue du Docteur Le Rouzic / rue Cyrille Guimard</p></div></div>
+    <div class="coords"><code id="c-9">47.804842, -1.932381</code><button type="button" class="copy" data-copy="47.804842, -1.932381" data-target="c-9">Copier</button></div>
+    <p class="dms">47°48′17,4″ N · 1°55′56,6″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.804842,-1.932381" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.804842,-1.932381" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.804842,-1.932381&amp;q=Point+9" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-9.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 9"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-10">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">10</span><div><h2>Point 10</h2><p class="lieu">Carrefour rue Cyrille Guimard / rue Jeanne d&#x27;Arc</p></div></div>
+    <div class="coords"><code id="c-10">47.806937, -1.932136</code><button type="button" class="copy" data-copy="47.806937, -1.932136" data-target="c-10">Copier</button></div>
+    <p class="dms">47°48′25,0″ N · 1°55′55,7″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.806937,-1.932136" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.806937,-1.932136" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.806937,-1.932136&amp;q=Point+10" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-10.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 10"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-11">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">11</span><div><h2>Point 11</h2><p class="lieu">Carrefour rue Jeanne d&#x27;Arc / rue du Stade</p></div></div>
+    <div class="coords"><code id="c-11">47.806947, -1.936681</code><button type="button" class="copy" data-copy="47.806947, -1.936681" data-target="c-11">Copier</button></div>
+    <p class="dms">47°48′25,0″ N · 1°56′12,1″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.806947,-1.936681" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.806947,-1.936681" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.806947,-1.936681&amp;q=Point+11" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-11.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 11"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-12">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">12</span><div><h2>Point 12</h2><p class="lieu">Carrefour rue du Docteur Le Rouzic / rue du Stade</p></div></div>
+    <div class="coords"><code id="c-12">47.805990, -1.936865</code><button type="button" class="copy" data-copy="47.805990, -1.936865" data-target="c-12">Copier</button></div>
+    <p class="dms">47°48′21,6″ N · 1°56′12,7″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.805990,-1.936865" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.805990,-1.936865" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.805990,-1.936865&amp;q=Point+12" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-12.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 12"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-13">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">13</span><div><h2>Point 13</h2><p class="lieu">Carrefour rue du Docteur Le Rouzic / rue du Sous-bois</p></div></div>
+    <div class="coords"><code id="c-13">47.806562, -1.940331</code><button type="button" class="copy" data-copy="47.806562, -1.940331" data-target="c-13">Copier</button></div>
+    <p class="dms">47°48′23,6″ N · 1°56′25,2″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.806562,-1.940331" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.806562,-1.940331" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.806562,-1.940331&amp;q=Point+13" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-13.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 13"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-14">
+  <div class="info">
+    <div class="head"><span class="badge violet" aria-hidden="true">14</span><div><h2>Point 14</h2><p class="lieu">Carrefour rue Chirpar / rue du Docteur Le Rouzic</p></div></div>
+    <div class="coords"><code id="c-14">47.807324, -1.942149</code><button type="button" class="copy" data-copy="47.807324, -1.942149" data-target="c-14">Copier</button></div>
+    <p class="dms">47°48′26,4″ N · 1°56′31,7″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.807324,-1.942149" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.807324,-1.942149" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.807324,-1.942149&amp;q=Point+14" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-14.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 14"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+<article class="point" id="p-15">
+  <div class="info">
+    <div class="head"><span class="badge jaune" aria-hidden="true">15</span><div><h2>Point 15</h2><p class="lieu">Carrefour rue des Vallées du Couchant / route qui longe la D177</p></div></div>
+    <div class="coords"><code id="c-15">47.807710, -1.920802</code><button type="button" class="copy" data-copy="47.807710, -1.920802" data-target="c-15">Copier</button></div>
+    <p class="dms">47°48′27,8″ N · 1°55′14,9″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.807710,-1.920802" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.807710,-1.920802" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.807710,-1.920802&amp;q=Point+15" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos two"><figure class="shot"><img src="img/aerien-15.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 15"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure><figure class="shot street"><img src="img/rue-15.jpg" loading="lazy" alt="Photo prise depuis la route, à 14 m du point 15"><figcaption>Depuis la route, à 14 m du point, le 17 mars 2024. Photo Panoramax, PanierAvide, CC BY-SA 4.0.</figcaption></figure></div>
+</article>
+<article class="point" id="p-16">
+  <div class="info">
+    <div class="head"><span class="badge jaune" aria-hidden="true">16</span><div><h2>Point 16</h2><p class="lieu">Château Gaillard, carrefour de la route qui longe la D177</p></div></div>
+    <div class="coords"><code id="c-16">47.802700, -1.922047</code><button type="button" class="copy" data-copy="47.802700, -1.922047" data-target="c-16">Copier</button></div>
+    <p class="dms">47°48′09,7″ N · 1°55′19,4″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.802700,-1.922047" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.802700,-1.922047" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.802700,-1.922047&amp;q=Point+16" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos two"><figure class="shot"><img src="img/aerien-16.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 16"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure><figure class="shot street"><img src="img/rue-16.jpg" loading="lazy" alt="Photo prise depuis la route, à 2 m du point 16"><figcaption>Depuis la route, à 2 m du point, le 17 mars 2024. Photo Panoramax, PanierAvide, CC BY-SA 4.0.</figcaption></figure></div>
+</article>
+<article class="point" id="p-17">
+  <div class="info">
+    <div class="head"><span class="badge jaune" aria-hidden="true">17</span><div><h2>Point 17</h2><p class="lieu">Carrefour du chemin de Sous la Noé et de la route qui longe la D177 (vers l&#x27;étang)</p></div></div>
+    <div class="coords"><code id="c-17">47.792604, -1.924790</code><button type="button" class="copy" data-copy="47.792604, -1.924790" data-target="c-17">Copier</button></div>
+    <p class="dms">47°47′33,4″ N · 1°55′29,2″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.792604,-1.924790" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.792604,-1.924790" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.792604,-1.924790&amp;q=Point+17" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos two"><figure class="shot"><img src="img/aerien-17.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 17"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure><figure class="shot street"><img src="img/rue-17.jpg" loading="lazy" alt="Photo prise depuis la route, à 5 m du point 17"><figcaption>Depuis la route, à 5 m du point, le 17 mars 2024. Photo Panoramax, PanierAvide, CC BY-SA 4.0.</figcaption></figure></div>
+</article>
+<article class="point" id="p-18">
+  <div class="info">
+    <div class="head"><span class="badge jaune" aria-hidden="true">18</span><div><h2>Point 18</h2><p class="lieu">La Grée, carrefour du chemin</p></div></div>
+    <div class="coords"><code id="c-18">47.800819, -1.935128</code><button type="button" class="copy" data-copy="47.800819, -1.935128" data-target="c-18">Copier</button></div>
+    <p class="dms">47°48′02,9″ N · 1°56′06,5″ O</p>
+    <p class="links"><a href="https://www.google.com/maps/search/?api=1&amp;query=47.800819,-1.935128" target="_blank" rel="noopener">Google Maps</a><a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=47.800819,-1.935128" target="_blank" rel="noopener">Street View</a><a href="https://maps.apple.com/?ll=47.800819,-1.935128&amp;q=Point+18" target="_blank" rel="noopener">Plans</a></p>
+  </div>
+  <div class="photos"><figure class="shot"><img src="img/aerien-18.jpg" width="640" height="640" loading="lazy" alt="Vue aérienne de l'emplacement du point 18"><figcaption>Vue du ciel, 160 m de côté. Le point est au centre du cercle rouge.</figcaption></figure></div>
+</article>
+  <details><summary>Toutes les coordonnées en texte (tableur)</summary><pre id="csv">point;latitude;longitude;lieu
+Départ/arrivée;47.807990;-1.940241;Départ / arrivée, rue Saint-Vincent
+1;47.808556;-1.941859;Carrefour rue de l&#x27;Avenir / rue Chirpar
+2;47.808612;-1.939524;Carrefour rue de l&#x27;Avenir / rue des Buttes du Clos
+3;47.811477;-1.939725;Carrefour rue de la Connelais / rue de la Prairie / rue des Buttes du Clos
+4;47.813589;-1.935128;Carrefour rue de la Connelais / rue des Ruettes
+5;47.811087;-1.934281;Carrefour rue des Ruettes / rue du Pré aux Chênes
+6;47.810063;-1.933167;Carrefour rue de l&#x27;Avenir / rue des Ruettes / rue des Vallées du Couchant
+7;47.807793;-1.928243;Carrefour rue de l&#x27;Horizon / rue des Vallées du Couchant / rue du Blé Noir
+8;47.804269;-1.929155;Carrefour rue du Blé Noir / rue du Docteur Le Rouzic
+9;47.804842;-1.932381;Carrefour rue du Docteur Le Rouzic / rue Cyrille Guimard
+10;47.806937;-1.932136;Carrefour rue Cyrille Guimard / rue Jeanne d&#x27;Arc
+11;47.806947;-1.936681;Carrefour rue Jeanne d&#x27;Arc / rue du Stade
+12;47.805990;-1.936865;Carrefour rue du Docteur Le Rouzic / rue du Stade
+13;47.806562;-1.940331;Carrefour rue du Docteur Le Rouzic / rue du Sous-bois
+14;47.807324;-1.942149;Carrefour rue Chirpar / rue du Docteur Le Rouzic
+15;47.807710;-1.920802;Carrefour rue des Vallées du Couchant / route qui longe la D177
+16;47.802700;-1.922047;Château Gaillard, carrefour de la route qui longe la D177
+17;47.792604;-1.924790;Carrefour du chemin de Sous la Noé et de la route qui longe la D177 (vers l&#x27;étang)
+18;47.800819;-1.935128;La Grée, carrefour du chemin</pre></details>
+  <footer>Calage et fond de carte : © contributeurs OpenStreetMap. Vues du ciel : IGN, BD ORTHO, Licence Ouverte. Photos depuis la route : Panoramax, CC BY-SA 4.0. Street View ouvre l'image Google la plus proche du point, quand il en existe une.</footer>
+</div>
+<script>
+(function () {
+  var status = document.getElementById('copy-status');
+  function select(el) {
+    try { var r = document.createRange(); r.selectNodeContents(el); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {}
+  }
+  function done(btn, ok) {
+    var before = btn.dataset.label || btn.textContent;
+    btn.dataset.label = before;
+    btn.textContent = ok ? 'Copié' : 'Texte sélectionné';
+    if (btn.dataset.copyFrom && status) status.textContent = ok ? 'Les 19 lignes sont dans le presse-papiers.' : 'Le texte est sélectionné : copiez-le avec le menu.';
+    setTimeout(function () { btn.textContent = before; if (status) status.textContent = ''; }, 2200);
+  }
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('button.copy');
+    if (!btn) return;
+    var source = btn.dataset.copyFrom ? document.getElementById(btn.dataset.copyFrom) : document.getElementById(btn.dataset.target);
+    var text = btn.dataset.copyFrom ? source.textContent : btn.dataset.copy;
+    if (btn.dataset.copyFrom) { var d = source.closest('details'); if (d) d.open = true; }
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
+      navigator.clipboard.writeText(text).then(function () { done(btn, true); }, function () { select(source); done(btn, false); });
+    } catch (err) { select(source); done(btn, false); }
+  });
+})();
+</script>
+
+</body>
+</html>
