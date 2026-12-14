@@ -1,3 +1,4 @@
+mod create_admin;
 mod import_course;
 mod inspire;
 

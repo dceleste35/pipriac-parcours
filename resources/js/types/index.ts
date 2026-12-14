@@ -28,14 +28,19 @@ export interface RaceSummary {
     price: string | null;
     color: string;
     logo_url: string | null;
+    position: number;
 }
+
+export type PartnerKind = 'partner' | 'supported';
 
 export interface PartnerSummary {
     id: number;
+    kind: PartnerKind;
     name: string;
     url: string | null;
     logo_url: string | null;
     description: string | null;
+    position: number;
 }
 
 /** A point of a course: longitude, latitude, elevation in metres. */
@@ -54,11 +59,13 @@ export interface RaceDetail extends RaceSummary {
     description: string;
     record: string | null;
     registration_url: string | null;
+    gpx_url: string | null;
     course: Course | null;
 }
 
 export interface ProgramEntry {
     id: number;
+    day: Day;
     starts_at: string;
     title: string;
     description: string | null;
@@ -79,4 +86,5 @@ export interface AlbumSummary {
     url: string | null;
     cover_url: string | null;
     credit: string | null;
+    position: number;
 }

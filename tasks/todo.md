@@ -24,8 +24,9 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 
 ## Step 4 — Admin
 
-- [ ] Login on `/admin`, no public registration, `admin:create` command
-- [ ] CRUD: races (GPX and logo upload), programme, partners, gallery, pages
+- [x] Login on `/connexion`, admin under `/admin`, no public registration, `laravel admin:create` command
+- [x] CRUD: races (GPX and logo upload), programme, partners, gallery, pages
+- [ ] Uploaded photos inside an album (albums currently link to the hosted photos and carry a cover)
 
 ## Step 5 — Finishing
 

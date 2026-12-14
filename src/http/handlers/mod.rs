@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod albums;
 pub mod home;
 pub mod pages;
@@ -5,5 +6,6 @@ pub mod partners;
 pub mod programs;
 pub mod races;
 pub mod registration;
+pub mod sessions;
 pub mod supported_causes;
 pub mod telethon;

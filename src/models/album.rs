@@ -20,18 +20,23 @@ pub struct Album {
 }
 
 impl Album {
+    pub async fn summary(&self) -> laravel::Result<AlbumSummary> {
+        Ok(AlbumSummary {
+            id: self.id,
+            title: self.title.clone(),
+            year: self.year,
+            url: self.url.clone(),
+            cover_url: media::url(self.cover_path.as_deref()).await?,
+            credit: self.credit.clone(),
+            position: self.position,
+        })
+    }
+
     pub async fn summaries(albums: &[Album]) -> laravel::Result<Vec<AlbumSummary>> {
         let mut summaries = Vec::with_capacity(albums.len());
 
         for album in albums {
-            summaries.push(AlbumSummary {
-                id: album.id,
-                title: album.title.clone(),
-                year: album.year,
-                url: album.url.clone(),
-                cover_url: media::url(album.cover_path.as_deref()).await?,
-                credit: album.credit.clone(),
-            });
+            summaries.push(album.summary().await?);
         }
 
         Ok(summaries)
@@ -46,6 +51,7 @@ pub struct AlbumSummary {
     pub url: Option<String>,
     pub cover_url: Option<String>,
     pub credit: Option<String>,
+    pub position: i32,
 }
 
 #[factory(Album)]

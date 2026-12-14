@@ -36,17 +36,23 @@ impl Partner {
             .order_by(Partner::name)
     }
 
+    pub async fn summary(&self) -> laravel::Result<PartnerSummary> {
+        Ok(PartnerSummary {
+            id: self.id,
+            kind: self.kind,
+            name: self.name.clone(),
+            url: self.url.clone(),
+            logo_url: media::url(self.logo_path.as_deref()).await?,
+            description: self.description.clone(),
+            position: self.position,
+        })
+    }
+
     pub async fn summaries(partners: &[Partner]) -> laravel::Result<Vec<PartnerSummary>> {
         let mut summaries = Vec::with_capacity(partners.len());
 
         for partner in partners {
-            summaries.push(PartnerSummary {
-                id: partner.id,
-                name: partner.name.clone(),
-                url: partner.url.clone(),
-                logo_url: media::url(partner.logo_path.as_deref()).await?,
-                description: partner.description.clone(),
-            });
+            summaries.push(partner.summary().await?);
         }
 
         Ok(summaries)
@@ -56,10 +62,12 @@ impl Partner {
 #[derive(Debug, Serialize)]
 pub struct PartnerSummary {
     pub id: u64,
+    pub kind: PartnerKind,
     pub name: String,
     pub url: Option<String>,
     pub logo_url: Option<String>,
     pub description: Option<String>,
+    pub position: i32,
 }
 
 #[factory(Partner)]

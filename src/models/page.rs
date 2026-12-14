@@ -49,6 +49,10 @@ impl PageSlot {
         }
     }
 
+    pub fn from_slug(slug: &str) -> Option<PageSlot> {
+        PageSlot::ALL.into_iter().find(|slot| slot.slug() == slug)
+    }
+
     pub fn default_title(self) -> &'static str {
         match self {
             PageSlot::Registration => "Inscription",

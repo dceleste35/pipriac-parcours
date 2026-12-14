@@ -28,6 +28,7 @@ impl ProgramItem {
     pub fn entry(&self) -> ProgramEntry {
         ProgramEntry {
             id: self.id,
+            day: self.day,
             starts_at: self.starts_at.clone(),
             title: self.title.clone(),
             description: self.description.clone(),
@@ -43,6 +44,7 @@ impl ProgramItem {
 #[derive(Debug, Serialize)]
 pub struct ProgramEntry {
     pub id: u64,
+    pub day: Day,
     pub starts_at: String,
     pub title: String,
     pub description: Option<String>,
