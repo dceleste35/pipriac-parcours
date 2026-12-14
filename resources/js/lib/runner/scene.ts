@@ -1,5 +1,6 @@
 import {
     ACESFilmicToneMapping,
+    Fog,
     InstancedMesh,
     Mesh,
     PCFSoftShadowMap,
@@ -47,6 +48,8 @@ export interface RunnerScene {
     render: (progress: number) => void;
     /** Fits the view to its box. The vanishing point moves away from where the panels sit. */
     resize: (width: number, height: number, panels: 'side' | 'below') => void;
+    /** What the last frame cost to draw, to keep the scene within what a phone can do. */
+    cost: () => { triangles: number; calls: number };
     dispose: () => void;
 }
 
@@ -141,14 +144,11 @@ export async function createRunnerScene({
         ? [buildArch(path, path.start, labels.loop, true)]
         : [buildArch(path, path.start, labels.start, false), buildArch(path, path.finish, labels.finish, true)];
     const [ridges, mist] = [buildRidges(ground), buildMist(path, ground)];
+    const forest = buildFirs(path, ground, clearings);
+    const undergrowth = buildUndergrowth(path, ground);
+    const stands = [...forest.stands, ...undergrowth.stands];
 
-    scene.add(
-        ...arches.map((arch) => arch.group),
-        buildFirs(path, ground, clearings),
-        buildUndergrowth(path, ground),
-        ...ridges,
-        mist.group,
-    );
+    scene.add(...arches.map((arch) => arch.group), forest.group, undergrowth.group, ...ridges, mist.group);
 
     // The runner should face the sunset when it happens, and find the moon over the finish.
     const sky = buildSky(
@@ -168,6 +168,15 @@ export async function createRunnerScene({
             camera.position.set(x, y + EYE_HEIGHT + sway, z);
             camera.lookAt(aheadX, aheadY + EYE_HEIGHT - 0.35, aheadZ);
             sky.update(progress / legs, camera);
+
+            // Past what the fog lets through, a part of the forest costs its triangles and shows nothing.
+            const sight = scene.fog instanceof Fog ? scene.fog.far : Infinity;
+
+            for (const stand of stands) {
+                const away = Math.hypot(stand.centre[0] - x, stand.centre[1] - z);
+
+                stand.object.visible = away < Math.min(sight, stand.within ?? Infinity) + stand.radius;
+            }
 
             const dark = sky.darkness();
             // What shines comes on as the light goes: a little at dusk, fully at night.
@@ -214,6 +223,7 @@ export async function createRunnerScene({
                 camera.setViewOffset(width, height, 0, height * 0.2, width, height);
             }
         },
+        cost: () => ({ triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }),
         dispose() {
             scene.traverse((object) => {
                 if (object instanceof Mesh || object instanceof Points) {

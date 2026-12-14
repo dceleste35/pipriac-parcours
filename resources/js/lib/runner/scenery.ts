@@ -75,6 +75,9 @@ const GROUND_CELL = 3;
 const SOIL_TILE = 5;
 const TRACK_TILE = 9;
 const TUFT_CELL = 0.7;
+/** Grass grows this far either side of the path, and is laid in stretches of path this long. */
+const GRASS_REACH = 13;
+const GRASS_STRETCH = 36;
 const TREE_CELL = 5;
 /** No tree closer to the path than this, so props and the runner have room. */
 const TREE_CLEARANCE = 6.2;
@@ -272,12 +275,12 @@ export function buildTrack(path: RunnerPath) {
 /** Tufts of grass and stones along the path, where the runner's eyes are: what makes a ground a place. */
 export function buildUndergrowth(path: RunnerPath, ground: Ground) {
     const find = pathFinder(path);
-    const tufts: { position: Vec3; seed: number }[] = [];
+    const stretches: { position: Vec3; seed: number }[][] = [];
     const stones: { position: Vec3; seed: number }[] = [];
 
     // Walked along the path rather than over the whole ground: only its sides are seen this close.
     for (let distance = 0; distance < path.points.length - 1; distance += TUFT_CELL) {
-        for (let lateral = -30; lateral <= 30; lateral += TUFT_CELL) {
+        for (let lateral = -GRASS_REACH; lateral <= GRASS_REACH; lateral += TUFT_CELL) {
             const [alongX, , alongZ] = beside(
                 path,
                 distance + noise(distance, lateral) * TUFT_CELL,
@@ -294,7 +297,7 @@ export function buildUndergrowth(path: RunnerPath, ground: Ground) {
 
             // Thick on the verge, sparser under the firs, and in patches rather than evenly.
             if (seed < (gap < 5 ? 0.8 : gap < 14 ? 0.5 : 0.22) * (0.3 + 0.7 * drift(alongX / 6, alongZ / 6))) {
-                tufts.push({ position, seed });
+                (stretches[Math.floor(distance / GRASS_STRETCH)] ??= []).push({ position, seed });
             } else if (seed > 0.992 && gap > TRACK_HALF_WIDTH + 0.6) {
                 stones.push({ position, seed });
             }
@@ -305,21 +308,29 @@ export function buildUndergrowth(path: RunnerPath, ground: Ground) {
     const placement = new Object3D();
     const tint = new Color();
     const [fresh, dry] = [new Color('#5d7a3c'), new Color('#8a8250')];
-    const grass = new InstancedMesh(
-        tuft(),
-        new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }),
-        tufts.length,
-    );
+    const blades = tuft();
+    const turf = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
+    const stands: Stand[] = [];
 
-    tufts.forEach(({ position, seed }, instance) => {
-        const size = 0.45 + noise(seed * 41, 7) * 0.6;
+    // Grass is only seen close by: it is laid in stretches of path, each drawn only when the runner is near it.
+    stretches.forEach((tufts, stretch) => {
+        const grass = new InstancedMesh(blades, turf, tufts.length);
+        const [x, , z] = pointAt(path, (stretch + 0.5) * GRASS_STRETCH);
 
-        placement.position.set(...position);
-        placement.rotation.set(0, seed * 97, 0);
-        placement.scale.set(size, size * (0.7 + noise(seed * 43, 9) * 0.8), size);
-        placement.updateMatrix();
-        grass.setMatrixAt(instance, placement.matrix);
-        grass.setColorAt(instance, tint.copy(fresh).lerp(dry, noise(seed * 47, 3) * 0.8));
+        tufts.forEach(({ position, seed }, instance) => {
+            const size = 0.45 + noise(seed * 41, 7) * 0.6;
+
+            placement.position.set(...position);
+            placement.rotation.set(0, seed * 97, 0);
+            placement.scale.set(size, size * (0.7 + noise(seed * 43, 9) * 0.8), size);
+            placement.updateMatrix();
+            grass.setMatrixAt(instance, placement.matrix);
+            grass.setColorAt(instance, tint.copy(fresh).lerp(dry, noise(seed * 47, 3) * 0.8));
+        });
+
+        grass.receiveShadow = true;
+        group.add(grass);
+        stands.push({ object: grass, centre: [x, z], radius: GRASS_STRETCH / 2 + GRASS_REACH, within: 55 });
     });
 
     const rocks = new InstancedMesh(stone(), new MeshLambertMaterial({ color: '#6f6c66' }), stones.length);
@@ -335,19 +346,31 @@ export function buildUndergrowth(path: RunnerPath, ground: Ground) {
         rocks.setColorAt(instance, tint.setScalar(0.7 + noise(seed * 61, 4) * 0.5));
     });
 
-    rocks.castShadow = true;
-    rocks.receiveShadow = grass.receiveShadow = true;
-    group.add(grass, rocks);
+    rocks.receiveShadow = true;
+    group.add(rocks);
 
-    return group;
+    return { group, stands };
 }
 
-/** A forest of tall firs on both sides of the path, in clumps, leaving the path and the given spots clear. */
+/** A part of the scenery drawn in one go, which the scene hides when it is out of sight. */
+export interface Stand {
+    object: Object3D;
+    /** Where it is on the ground, and how far its trees reach from there. */
+    centre: [number, number];
+    radius: number;
+    /** How far it can be seen from at most, when that is less than what the fog allows. */
+    within?: number;
+}
+
+/**
+ * A forest of tall firs on both sides of the path, in clumps, leaving the path and the given spots clear.
+ * Those the runner passes close to are modelled branch by branch and cast shadows; the many behind them are
+ * two crossed pictures of a fir each, which mist and distance make indistinguishable from the real thing.
+ */
 export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[]) {
     const find = pathFinder(path);
-    const shapes = [fir(7, 2.0, 11.5), fir(6, 1.5, 8.5), fir(4, 1.4, 4.8)];
-    const spots: { position: Vec3; seed: number }[][] = shapes.map(() => []);
     const span = ground.reach + TREE_CELL;
+    const plots = new Map<string, { near: Fir[][]; far: Fir[] }>();
 
     for (let x = ground.centre[0] - span; x < ground.centre[0] + span; x += TREE_CELL) {
         for (let z = ground.centre[2] - span; z < ground.centre[2] + span; z += TREE_CELL) {
@@ -363,38 +386,92 @@ export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[]) {
                 continue;
             }
 
-            spots[Math.min(Math.floor(noise(seed * 3, 11) * 3.4), 2)].push({
+            const key = `${Math.floor(treeX / PLOT)}:${Math.floor(treeZ / PLOT)}`;
+            const plot = plots.get(key) ?? { near: FIRS.map(() => []), far: [] };
+            const kind = Math.min(Math.floor(noise(seed * 3, 11) * FIRS.length * 1.15), FIRS.length - 1);
+            const size = 0.8 + noise(seed * 31, seed * 57) * 0.7;
+            const fir: Fir = {
                 position: [treeX, ground.heightAt(treeX, treeZ) - 0.2, treeZ],
                 seed,
-            });
+                kind,
+                size,
+                stretch: 0.9 + noise(seed * 13, 2) * 0.4,
+            };
+
+            plots.set(key, plot);
+
+            if (gap < MODELLED_WITHIN) {
+                plot.near[kind].push(fir);
+            } else {
+                plot.far.push(fir);
+            }
         }
     }
 
-    // The tiers are open underneath, and the runner looks up into them: both faces are drawn.
-    const material = new MeshLambertMaterial({ vertexColors: true, flatShading: true, side: DoubleSide });
+    // The skirts of needles are open underneath, and the runner looks up into them: both faces are drawn.
+    const modelled = new MeshLambertMaterial({ vertexColors: true, flatShading: true, side: DoubleSide });
+    const pictured = new MeshLambertMaterial({ map: firPicture(), alphaTest: 0.4 });
+    const shapes = FIRS.map((shape, kind) => modelledFir(shape.tiers, shape.radius, shape.height, kind));
+    const card = firCard();
     const group = new Group();
+    const stands: Stand[] = [];
     const placement = new Object3D();
     const tint = new Color();
 
-    shapes.forEach((shape, index) => {
-        const firs = new InstancedMesh(shape, material, spots[index].length);
+    for (const [key, plot] of plots) {
+        const [column, row] = key.split(':').map(Number);
+        const stand = new Group();
 
-        spots[index].forEach(({ position, seed }, instance) => {
-            const size = 0.8 + noise(seed * 31, seed * 57) * 0.7;
+        plot.near.forEach((firs, kind) => {
+            if (firs.length === 0) {
+                return;
+            }
 
-            placement.position.set(...position);
-            placement.rotation.set((noise(seed, 3) - 0.5) * 0.06, seed * 61, (noise(seed, 4) - 0.5) * 0.06);
-            placement.scale.set(size, size * (0.9 + noise(seed * 13, 2) * 0.4), size);
-            placement.updateMatrix();
-            firs.setMatrixAt(instance, placement.matrix);
-            firs.setColorAt(instance, tint.setScalar(0.7 + noise(seed * 7, 5) * 0.6));
+            const mesh = new InstancedMesh(shapes[kind], modelled, firs.length);
+
+            firs.forEach((fir, instance) => {
+                placement.position.set(...fir.position);
+                placement.rotation.set(
+                    (noise(fir.seed, 3) - 0.5) * 0.06,
+                    fir.seed * 61,
+                    (noise(fir.seed, 4) - 0.5) * 0.06,
+                );
+                placement.scale.set(fir.size, fir.size * fir.stretch, fir.size);
+                placement.updateMatrix();
+                mesh.setMatrixAt(instance, placement.matrix);
+                mesh.setColorAt(instance, tint.setScalar(0.7 + noise(fir.seed * 7, 5) * 0.6));
+            });
+
+            mesh.castShadow = true;
+            stand.add(mesh);
         });
 
-        firs.castShadow = true;
-        group.add(firs);
-    });
+        if (plot.far.length > 0) {
+            const mesh = new InstancedMesh(card, pictured, plot.far.length);
 
-    return group;
+            plot.far.forEach((fir, instance) => {
+                const shape = FIRS[fir.kind];
+
+                placement.position.set(...fir.position);
+                placement.rotation.set(0, fir.seed * 61, 0);
+                placement.scale.set(
+                    shape.radius * 2.3 * fir.size,
+                    shape.height * fir.size * fir.stretch,
+                    shape.radius * 2.3 * fir.size,
+                );
+                placement.updateMatrix();
+                mesh.setMatrixAt(instance, placement.matrix);
+                mesh.setColorAt(instance, tint.setScalar(0.7 + noise(fir.seed * 7, 5) * 0.6));
+            });
+
+            stand.add(mesh);
+        }
+
+        group.add(stand);
+        stands.push({ object: stand, centre: [(column + 0.5) * PLOT, (row + 0.5) * PLOT], radius: PLOT * 0.75 + 4 });
+    }
+
+    return { group, stands };
 }
 
 /**
@@ -711,33 +788,180 @@ function stand(object: Object3D, path: RunnerPath, stop: number, ahead: number, 
     object.rotation.y = Math.atan2(lookX, lookZ);
 }
 
-/** A fir of `tiers` drooping skirts of needles, `height` metres tall and `radius` wide at its foot. */
-function fir(tiers: number, radius: number, height: number) {
-    const bare = height * 0.14;
-    const parts = [
-        part(
-            new CylinderGeometry(0.1, 0.24, height * 0.5, 5),
-            PALETTE.trunk,
-            new Matrix4().makeTranslation(0, height * 0.25, 0),
-        ),
-    ];
+interface Fir {
+    position: Vec3;
+    seed: number;
+    kind: number;
+    size: number;
+    stretch: number;
+}
+
+/** The firs of this forest: an old one, a slender one and a young one. */
+const FIRS = [
+    { tiers: 11, radius: 2.1, height: 12 },
+    { tiers: 9, radius: 1.5, height: 9 },
+    { tiers: 6, radius: 1.4, height: 5 },
+];
+/** Firs closer to the path than this are modelled; beyond, a picture does. */
+const MODELLED_WITHIN = 21;
+/** The forest is cut into squares this wide, each drawn or skipped as a whole. */
+const PLOT = 48;
+
+/**
+ * A fir modelled as the eye reads one up close: a bare foot of trunk with dead stubs, then skirts of branches,
+ * each a ring of boughs that droop to pointed tips with gaps between them, no two skirts quite alike.
+ */
+function modelledFir(tiers: number, radius: number, height: number, kind: number) {
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const [dark, mid, light] = PALETTE.fir.map((tone) => new Color(tone));
+    const bare = height * 0.13;
+    const rise = (height - bare) / tiers;
+    const boughs = 7;
+
+    const corner = (point: Vec3, tone: Color) => {
+        positions.push(...point);
+        colors.push(tone.r, tone.g, tone.b);
+    };
 
     for (let tier = 0; tier < tiers; tier++) {
         const share = tier / tiers;
-        const [width, tall] = [radius * (1 - share * 0.86), ((height - bare) / tiers) * 1.9];
+        const reach = radius * (1 - share) ** 0.85 * (0.86 + noise(tier, kind + 40) * 0.28) + 0.12;
+        const top = bare + rise * (tier + 1.55);
+        const turn = tier * 0.9 + noise(tier, kind + 41) * 0.6;
+        const rim: Vec3[] = [];
 
-        parts.push(
-            part(
-                new ConeGeometry(width, tall, 7, 1, true),
-                PALETTE.fir[tier % PALETTE.fir.length],
-                new Matrix4()
-                    .makeTranslation(0, bare + (height - bare) * share + tall / 2, 0)
-                    .multiply(new Matrix4().makeRotationY(tier * 0.7)),
-            ),
-        );
+        for (let step = 0; step < boughs * 2; step++) {
+            const angle = turn + (step / (boughs * 2)) * Math.PI * 2;
+            const tip = step % 2 === 0;
+            const out = reach * (tip ? 0.9 + noise(step, tier * 7 + kind) * 0.25 : 0.5);
+            // Tips hang lower than the hollows between them, the lower skirts most of all.
+            const drop = rise * (tip ? 1.75 + (1 - share) * 0.5 + noise(step, tier * 3 + kind) * 0.4 : 1.2);
+
+            rim.push([Math.cos(angle) * out, top - drop, Math.sin(angle) * out]);
+        }
+
+        for (let step = 0; step < rim.length; step++) {
+            corner([0, top, 0], light);
+            corner(rim[step], step % 2 === 0 ? dark : mid);
+            corner(rim[(step + 1) % rim.length], step % 2 === 0 ? mid : dark);
+        }
     }
 
-    return mergeGeometries(parts);
+    const needles = new BufferGeometry();
+
+    needles.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    needles.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    needles.computeVertexNormals();
+
+    const wood = [
+        part(
+            new CylinderGeometry(0.05, 0.085 + radius * 0.07, height * 0.94, 6),
+            PALETTE.trunk,
+            new Matrix4().makeTranslation(0, height * 0.47, 0),
+        ),
+    ];
+
+    for (let stub = 0; stub < 4; stub++) {
+        const angle = stub * 1.9 + kind;
+        const y = bare * (0.45 + stub * 0.2);
+
+        wood.push(strut([0, y, 0], [Math.cos(angle) * 0.55, y + 0.08, Math.sin(angle) * 0.55], 0.018, PALETTE.trunk));
+    }
+
+    return mergeGeometries([needles, ...wood.map((piece) => piece.deleteAttribute('uv'))]);
+}
+
+/** Two upright squares crossed at right angles, a metre wide and tall, each drawn from both sides. */
+function firCard() {
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const normals: number[] = [];
+
+    for (const [x, z] of [
+        [0.5, 0],
+        [0, 0.5],
+    ]) {
+        const corners: [number, number, number, number, number][] = [
+            [-x, 0, -z, 0, 0],
+            [x, 0, z, 1, 0],
+            [x, 1, z, 1, 1],
+            [-x, 1, -z, 0, 1],
+        ];
+
+        for (const face of [
+            [0, 1, 2, 0, 2, 3],
+            [0, 2, 1, 0, 3, 2],
+        ]) {
+            for (const index of face) {
+                const [px, py, pz, u, v] = corners[index];
+
+                positions.push(px, py, pz);
+                uvs.push(u, v);
+                // Lit as the ground is, whichever way the picture faces.
+                normals.push(0, 1, 0);
+            }
+        }
+    }
+
+    const geometry = new BufferGeometry();
+
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
+
+    return geometry;
+}
+
+/** The picture of a fir that stands in for the far ones: the same skirts and colours as the modelled trees. */
+function firPicture() {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    const next = sequence(31);
+    const [width, height, tiers] = [256, 512, 11];
+
+    canvas.width = width;
+    canvas.height = height;
+
+    if (context) {
+        const [middle, foot] = [width / 2, height * 0.87];
+        const rise = (foot - 6) / tiers;
+
+        context.fillStyle = PALETTE.trunk;
+        context.fillRect(middle - 5, foot - 20, 10, height - foot + 20);
+
+        for (let tier = tiers - 1; tier >= 0; tier--) {
+            const share = (tiers - 1 - tier) / tiers;
+            const reach = (width / 2 - 6) * (1 - share) ** 0.85 * (0.88 + next() * 0.2) + 7;
+            const top = 6 + rise * tier * 0.94;
+            const bottom = top + rise * 2.1;
+            const shade = context.createLinearGradient(0, top, 0, bottom);
+
+            shade.addColorStop(0, PALETTE.fir[2]);
+            shade.addColorStop(0.55, PALETTE.fir[1]);
+            shade.addColorStop(1, PALETTE.fir[0]);
+            context.fillStyle = shade;
+            context.beginPath();
+            context.moveTo(middle, top);
+
+            for (let step = 0; step <= 10; step++) {
+                const x = middle + reach - (step / 10) * reach * 2;
+                const tip = step % 2 === 0;
+
+                context.lineTo(x + (next() - 0.5) * 5, bottom - (tip ? 0 : rise * 0.55) + next() * rise * 0.25);
+            }
+
+            context.closePath();
+            context.fill();
+        }
+    }
+
+    const texture = new CanvasTexture(canvas);
+
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = 4;
+
+    return texture;
 }
 
 /** A feather flag in a race's colour, its name down the cloth, on a pole that bends under it. */
@@ -1379,7 +1603,7 @@ function tuft() {
 
 /** A stone: a ball knocked out of round, smooth enough to look worn. */
 function stone() {
-    const geometry = new IcosahedronGeometry(1, 1);
+    const geometry = new IcosahedronGeometry(1, 0);
     const position = geometry.getAttribute('position');
 
     for (let index = 0; index < position.count; index++) {

@@ -135,7 +135,7 @@ const DAY: Moment[] = [
 const DOME_RADIUS = 1500;
 const HEADLAMP_CANDELA = 120;
 const MOON_HEIGHT = 34;
-const SHADOW_REACH = 95;
+const SHADOW_REACH = 60;
 
 export interface Sky {
     /** Sets the sky, the lights and the fog for a moment of the run, around where the camera now stands. */
