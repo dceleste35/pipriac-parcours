@@ -31,6 +31,9 @@ export interface RaceSummary {
     position: number;
 }
 
+/** A race named in passing, in its colour. */
+export type RaceLabel = Pick<RaceSummary, 'slug' | 'name' | 'color'>;
+
 export type PartnerKind = 'partner' | 'supported';
 
 export interface PartnerSummary {
@@ -55,6 +58,15 @@ export interface Course {
     track: TrackPoint[];
 }
 
+/** A point of a course's outline: metres east of the start, north of it, and above the lowest point. */
+export type OutlinePoint = [number, number, number];
+
+/** The course the home page's runner view follows. */
+export interface RunnerCourse {
+    race: RaceLabel;
+    outline: OutlinePoint[];
+}
+
 export interface RaceDetail extends RaceSummary {
     description: string;
     record: string | null;
@@ -69,7 +81,7 @@ export interface ProgramEntry {
     starts_at: string;
     title: string;
     description: string | null;
-    race: Pick<RaceSummary, 'slug' | 'name' | 'color'> | null;
+    race: RaceLabel | null;
 }
 
 export interface PageContent {

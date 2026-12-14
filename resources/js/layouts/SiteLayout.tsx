@@ -93,7 +93,7 @@ function Header({ registrationUrl }: { registrationUrl: string }) {
 
     return (
         <header ref={headerRef} className="sticky top-0 z-40 border-b border-ink-line bg-ink/95 backdrop-blur">
-            <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3 lg:px-8">
+            <div className="mx-auto flex h-18 max-w-7xl items-center justify-between gap-4 px-5 lg:px-8">
                 <Link href="/" className="flex items-center gap-3">
                     <img
                         src={logo}

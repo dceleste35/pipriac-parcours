@@ -1,0 +1,197 @@
+import { InstancedMesh, Mesh, PerspectiveCamera, Points, Scene, WebGLRenderer } from 'three';
+import type { Material, MeshLambertMaterial } from 'three';
+
+import type { OutlinePoint } from '../../types';
+import { forwardAt, pathFromOutline, pointAt, proceduralPath } from './path';
+import type { Vec3 } from './path';
+import {
+    PALETTE,
+    buildArch,
+    buildClouds,
+    buildFarHills,
+    buildFirs,
+    buildGround,
+    buildPlain,
+    buildProp,
+    buildTrack,
+    facetedMaterial,
+} from './scenery';
+import type { StageProp } from './scenery';
+import { buildSky } from './sky';
+import { ease } from './timeline';
+
+export type { StageProp };
+
+export interface RunnerSceneOptions {
+    canvas: HTMLCanvasElement;
+    /** The course to follow, or `null` to run a made-up path. */
+    outline: OutlinePoint[] | null;
+    /** What stands beside the path at each stage's stop, in stage order. */
+    props: (StageProp | null)[];
+    /** The colours of the flags that line the path at the `flags` stop. */
+    flagColors: string[];
+    labels: { start: string; finish: string; loop: string };
+}
+
+export interface RunnerScene {
+    /** Draws the view `progress` stages into the run: `2` from the third stop, `2.5` halfway to the fourth. */
+    render: (progress: number) => void;
+    /** Fits the view to its box. The vanishing point moves away from where the panels sit. */
+    resize: (width: number, height: number, panels: 'side' | 'below') => void;
+    dispose: () => void;
+}
+
+const EYE_HEIGHT = 1.62;
+const LOOK_AHEAD = 14;
+/** The camera rises and falls a little with the ground covered, like a head does over a few strides. */
+const SWAY = { height: 0.05, every: 9 };
+/** How far before each line the run starts and ends, so the arch fills the view at both stops. */
+const BEFORE_LINE = { start: 15, finish: 20 };
+const PAST_LAST_STOP = 60;
+/** The share of the run at which the sun touches the horizon (see the moments in `sky.ts`). */
+const SUNSET_AT = 0.72;
+
+export async function createRunnerScene({
+    canvas,
+    outline,
+    props,
+    flagColors,
+    labels,
+}: RunnerSceneOptions): Promise<RunnerScene> {
+    // The arches' banners are drawn in the site's display face: worth a short wait, not a long one.
+    await Promise.race([
+        document.fonts.load('800 176px "Barlow Condensed"'),
+        new Promise((resolve) => window.setTimeout(resolve, 1200)),
+    ]);
+
+    const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const scene = new Scene();
+    const camera = new PerspectiveCamera(58, 1, 0.3, 2400);
+    const path = outline && outline.length > 1 ? pathFromOutline(outline) : proceduralPath();
+    const material = facetedMaterial();
+
+    const [first, last] = [path.start - BEFORE_LINE.start, path.finish - BEFORE_LINE.finish];
+    const legs = Math.max(props.length - 1, 1);
+    const stops = [...props.map((_, stage) => first + ((last - first) * stage) / legs), last + PAST_LAST_STOP];
+
+    const distanceAt = (progress: number) => {
+        const stage = Math.min(Math.max(Math.floor(progress), 0), stops.length - 2);
+
+        return stops[stage] + (stops[stage + 1] - stops[stage]) * Math.min(Math.max(progress - stage, 0), 1);
+    };
+
+    // Coming up to a line, the eyes go to its arch rather than to the bend before it.
+    const lookAt = (distance: number) => {
+        let target = distance + LOOK_AHEAD;
+
+        for (const line of [path.start, path.finish]) {
+            const gap = line - distance;
+
+            target += (line - target) * ease((gap - 4) / 6) * ease((34 - gap) / 10);
+        }
+
+        return target;
+    };
+
+    const ground = buildGround(path, material);
+    const clearings: Vec3[] = [];
+
+    scene.add(camera, ground.mesh, buildPlain(ground, material), buildTrack(path));
+
+    props.forEach((kind, stage) => {
+        if (kind) {
+            const prop = buildProp(kind, path, stops[stage], flagColors, material);
+
+            scene.add(prop.group);
+            clearings.push(...prop.clearings);
+        }
+    });
+
+    const arches = path.loop
+        ? [buildArch(path, path.start, labels.loop, true, material)]
+        : [
+              buildArch(path, path.start, labels.start, false, material),
+              buildArch(path, path.finish, labels.finish, true, material),
+          ];
+    const [farHills, clouds] = [buildFarHills(ground), buildClouds(ground)];
+
+    scene.add(...arches.map((arch) => arch.group), buildFirs(path, ground, clearings, material), farHills, clouds);
+
+    // The runner should face the sunset when it happens, and find the moon over the finish.
+    const sky = buildSky(
+        scene,
+        camera,
+        turned(forwardAt(path, distanceAt(SUNSET_AT * legs)), 22),
+        turned(forwardAt(path, last), -32),
+        [farHills.material as MeshLambertMaterial, clouds.material as MeshLambertMaterial],
+    );
+
+    return {
+        render(progress) {
+            const distance = distanceAt(progress);
+            const [x, y, z] = pointAt(path, distance);
+            const [aheadX, aheadY, aheadZ] = pointAt(path, lookAt(distance));
+            const sway = Math.sin((distance / SWAY.every) * Math.PI * 2) * SWAY.height;
+
+            camera.position.set(x, y + EYE_HEIGHT + sway, z);
+            camera.lookAt(aheadX, aheadY + EYE_HEIGHT - 0.35, aheadZ);
+            sky.update(progress / legs, camera);
+
+            for (const arch of arches) {
+                arch.banner.emissiveIntensity = 0.2 + 0.6 * sky.darkness();
+                arch.bulbs?.color.set(PALETTE.bulb).multiplyScalar(0.35 + 0.65 * sky.darkness());
+
+                if (arch.light) {
+                    arch.light.intensity = 45 * sky.darkness();
+                }
+            }
+
+            renderer.render(scene, camera);
+        },
+        resize(width, height, panels) {
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setSize(width, height, false);
+            camera.aspect = width / height;
+            // Wide screens keep a natural field of view; narrow ones open up so the path still has its sides.
+            camera.fov = Math.min(Math.max(degrees(2 * Math.atan(Math.tan(radians(31)) / camera.aspect)), 54), 78);
+
+            if (panels === 'side') {
+                camera.setViewOffset(width, height, -width * 0.15, 0, width, height);
+            } else {
+                camera.setViewOffset(width, height, 0, height * 0.2, width, height);
+            }
+        },
+        dispose() {
+            scene.traverse((object) => {
+                if (object instanceof Mesh || object instanceof Points) {
+                    (object.geometry as { dispose: () => void }).dispose();
+
+                    for (const used of [object.material as Material | Material[]].flat()) {
+                        (used as MeshLambertMaterial).map?.dispose();
+                        used.dispose();
+                    }
+                }
+
+                if (object instanceof InstancedMesh) {
+                    object.dispose();
+                }
+            });
+            renderer.dispose();
+        },
+    };
+}
+
+/** A ground direction turned by `angle` degrees to the runner's right. */
+function turned([x, z]: [number, number], angle: number): [number, number] {
+    const [cos, sin] = [Math.cos(radians(angle)), Math.sin(radians(angle))];
+
+    return [x * cos - z * sin, x * sin + z * cos];
+}
+
+function radians(value: number) {
+    return (value * Math.PI) / 180;
+}
+
+function degrees(value: number) {
+    return (value * 180) / Math.PI;
+}

@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 interface Props {
     /** ISO date of the event, e.g. `2027-04-03`. */
     date: string;
+    /** Fits the four boxes on one line of a narrow panel. */
+    compact?: boolean;
 }
 
 interface Remaining {
@@ -20,7 +22,7 @@ const UNITS: { key: keyof Remaining; label: string }[] = [
 ];
 
 /** Starts empty and ticks only in the browser, so the server render never disagrees with the client. */
-export function Countdown({ date }: Props) {
+export function Countdown({ date, compact = false }: Props) {
     const [remaining, setRemaining] = useState<Remaining | null>(null);
 
     useEffect(() => {
@@ -34,9 +36,15 @@ export function Countdown({ date }: Props) {
     }, [date]);
 
     return (
-        <dl aria-label="Compte à rebours avant le jour J" className="flex flex-wrap gap-3">
+        <dl
+            aria-label="Compte à rebours avant le jour J"
+            className={`flex ${compact ? 'w-full gap-2' : 'flex-wrap gap-3'}`}
+        >
             {UNITS.map((unit) => (
-                <div key={unit.key} className="min-w-20 border border-ink-line bg-ink-soft px-4 py-3">
+                <div
+                    key={unit.key}
+                    className={`border border-ink-line bg-ink-soft py-3 ${compact ? 'min-w-0 flex-1 px-2.5 sm:px-4' : 'min-w-20 px-4'}`}
+                >
                     <dd className="display text-4xl tabular-nums">
                         {remaining ? String(remaining[unit.key]).padStart(2, '0') : '--'}
                     </dd>
