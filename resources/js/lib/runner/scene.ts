@@ -1,5 +1,14 @@
-import { InstancedMesh, Mesh, PerspectiveCamera, Points, Scene, WebGLRenderer } from 'three';
-import type { Material, MeshLambertMaterial } from 'three';
+import {
+    ACESFilmicToneMapping,
+    InstancedMesh,
+    Mesh,
+    PCFSoftShadowMap,
+    PerspectiveCamera,
+    Points,
+    Scene,
+    WebGLRenderer,
+} from 'three';
+import type { Material, MeshLambertMaterial, PointLight, SpriteMaterial } from 'three';
 
 import type { OutlinePoint } from '../../types';
 import { forwardAt, pathFromOutline, pointAt, proceduralPath } from './path';
@@ -7,8 +16,8 @@ import type { Vec3 } from './path';
 import {
     PALETTE,
     buildArch,
-    buildClouds,
-    buildFarHills,
+    buildMist,
+    buildRidges,
     buildFirs,
     buildGround,
     buildPlain,
@@ -93,10 +102,18 @@ export async function createRunnerScene({
         return target;
     };
 
-    const ground = buildGround(path, material);
-    const clearings: Vec3[] = [];
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFSoftShadowMap;
+    renderer.toneMapping = ACESFilmicToneMapping;
 
-    scene.add(camera, ground.mesh, buildPlain(ground, material), buildTrack(path));
+    const ground = buildGround(path, material);
+    const [plain, track] = [buildPlain(ground, material), buildTrack(path)];
+    const clearings: Vec3[] = [];
+    const lights: SpriteMaterial[] = [];
+    const lamps: PointLight[] = [];
+
+    ground.mesh.receiveShadow = plain.receiveShadow = track.receiveShadow = true;
+    scene.add(camera, ground.mesh, plain, track);
 
     props.forEach((kind, stage) => {
         if (kind) {
@@ -104,6 +121,8 @@ export async function createRunnerScene({
 
             scene.add(prop.group);
             clearings.push(...prop.clearings);
+            lights.push(...prop.lights);
+            lamps.push(...prop.lamps);
         }
     });
 
@@ -113,17 +132,16 @@ export async function createRunnerScene({
               buildArch(path, path.start, labels.start, false, material),
               buildArch(path, path.finish, labels.finish, true, material),
           ];
-    const [farHills, clouds] = [buildFarHills(ground), buildClouds(ground)];
+    const [ridges, mist] = [buildRidges(ground), buildMist(path, ground)];
 
-    scene.add(...arches.map((arch) => arch.group), buildFirs(path, ground, clearings, material), farHills, clouds);
+    scene.add(...arches.map((arch) => arch.group), buildFirs(path, ground, clearings), ...ridges, mist.group);
 
     // The runner should face the sunset when it happens, and find the moon over the finish.
     const sky = buildSky(
         scene,
         camera,
-        turned(forwardAt(path, distanceAt(SUNSET_AT * legs)), 22),
+        turned(forwardAt(path, distanceAt(SUNSET_AT * legs)), 16),
         turned(forwardAt(path, last), -32),
-        [farHills.material as MeshLambertMaterial, clouds.material as MeshLambertMaterial],
     );
 
     return {
@@ -137,12 +155,33 @@ export async function createRunnerScene({
             camera.lookAt(aheadX, aheadY + EYE_HEIGHT - 0.35, aheadZ);
             sky.update(progress / legs, camera);
 
+            const dark = sky.darkness();
+            // What shines comes on as the light goes: a little at dusk, fully at night.
+            const lit = Math.min(1, dark * 1.6 + 0.12);
+
+            ridges.forEach((ridge, ring) => {
+                (ridge.material as MeshLambertMaterial).emissive.copy(sky.horizon).multiplyScalar(0.5 + ring * 0.2);
+            });
+            mist.material.color.copy(sky.horizon);
+
+            for (const halo of lights) {
+                halo.opacity = 0.2 + 0.7 * lit;
+            }
+
+            for (const lamp of lamps) {
+                lamp.intensity = 14 * lit;
+            }
+
             for (const arch of arches) {
-                arch.banner.emissiveIntensity = 0.2 + 0.6 * sky.darkness();
-                arch.bulbs?.color.set(PALETTE.bulb).multiplyScalar(0.35 + 0.65 * sky.darkness());
+                arch.banner.emissiveIntensity = 0.2 + 0.6 * dark;
+                arch.bulbs?.color.set(PALETTE.bulb).multiplyScalar(0.35 + 0.65 * dark);
+
+                if (arch.halo) {
+                    arch.halo.opacity = 0.5 * dark;
+                }
 
                 if (arch.light) {
-                    arch.light.intensity = 45 * sky.darkness();
+                    arch.light.intensity = 60 * dark;
                 }
             }
 

@@ -1,4 +1,8 @@
 import {
+    AdditiveBlending,
+    DoubleSide,
+    Sprite,
+    SpriteMaterial,
     BoxGeometry,
     BufferAttribute,
     BufferGeometry,
@@ -7,7 +11,6 @@ import {
     Color,
     ConeGeometry,
     CylinderGeometry,
-    ExtrudeGeometry,
     Group,
     IcosahedronGeometry,
     InstancedMesh,
@@ -18,7 +21,6 @@ import {
     Object3D,
     PlaneGeometry,
     PointLight,
-    Shape,
     SRGBColorSpace,
     TorusGeometry,
 } from 'three';
@@ -30,20 +32,21 @@ import { beside, forwardAt, pathFinder, pointAt } from './path';
 import type { PathSide, RunnerPath, Vec3 } from './path';
 
 /** What stands beside the path at a stop. */
-export type StageProp = 'flags' | 'heart' | 'refreshments';
+export type StageProp = 'flags' | 'lanterns' | 'refreshments';
 
 export const PALETTE = {
     brand: '#9c0e0e',
     brandBright: '#ff5a4d',
     paper: '#f6f3ee',
     ink: '#0d0d0f',
-    grass: ['#5f9a4a', '#6aa652', '#558f45'],
-    plain: '#6a9a58',
-    track: ['#d2b07a', '#c9a66e'],
-    trunk: '#6b4a32',
-    fir: ['#1f5b3a', '#27693f', '#2f7747'],
-    hill: '#5f8a7a',
-    bulb: '#ffd27a',
+    grass: ['#3d5236', '#46603c', '#374a31'],
+    plain: '#3a4e35',
+    track: ['#a08c72', '#94816a'],
+    trunk: '#241c17',
+    fir: ['#173326', '#1c3d2c', '#234a34'],
+    ridge: '#1b2729',
+    canvas: '#d6cfc1',
+    bulb: '#ffcf87',
 };
 
 const TRACK_HALF_WIDTH = 1.7;
@@ -54,7 +57,7 @@ const EDGE = { from: 85, to: 115 };
 const HILL_HEIGHT = 3.5;
 const PLAIN_DEPTH = 5;
 const GROUND_CELL = 4;
-const TREE_CELL = 6;
+const TREE_CELL = 5;
 /** No tree closer to the path than this, so props and the runner have room. */
 const TREE_CLEARANCE = 6.2;
 
@@ -202,10 +205,10 @@ export function buildTrack(path: RunnerPath) {
     return new Mesh(painted(positions, colors), material);
 }
 
-/** Firs on both sides of the path, in clumps, leaving the path and the given spots clear. */
-export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[], material: Material) {
+/** A forest of tall firs on both sides of the path, in clumps, leaving the path and the given spots clear. */
+export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[]) {
     const find = pathFinder(path);
-    const shapes = [tallFir(), broadFir()];
+    const shapes = [fir(7, 2.0, 11.5), fir(6, 1.5, 8.5), fir(4, 1.4, 4.8)];
     const spots: { position: Vec3; seed: number }[][] = shapes.map(() => []);
     const span = ground.reach + TREE_CELL;
 
@@ -223,13 +226,15 @@ export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[], m
                 continue;
             }
 
-            spots[noise(seed * 3, 11) > 0.38 ? 0 : 1].push({
-                position: [treeX, ground.heightAt(treeX, treeZ) - 0.15, treeZ],
+            spots[Math.min(Math.floor(noise(seed * 3, 11) * 3.4), 2)].push({
+                position: [treeX, ground.heightAt(treeX, treeZ) - 0.2, treeZ],
                 seed,
             });
         }
     }
 
+    // The tiers are open underneath, and the runner looks up into them: both faces are drawn.
+    const material = new MeshLambertMaterial({ vertexColors: true, flatShading: true, side: DoubleSide });
     const group = new Group();
     const placement = new Object3D();
     const tint = new Color();
@@ -238,96 +243,109 @@ export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[], m
         const firs = new InstancedMesh(shape, material, spots[index].length);
 
         spots[index].forEach(({ position, seed }, instance) => {
-            const size = 0.8 + noise(seed * 31, seed * 57) * 0.9;
+            const size = 0.8 + noise(seed * 31, seed * 57) * 0.7;
 
             placement.position.set(...position);
-            placement.rotation.y = seed * 61;
-            placement.scale.set(size, size * (0.9 + noise(seed * 13, 2) * 0.45), size);
+            placement.rotation.set((noise(seed, 3) - 0.5) * 0.06, seed * 61, (noise(seed, 4) - 0.5) * 0.06);
+            placement.scale.set(size, size * (0.9 + noise(seed * 13, 2) * 0.4), size);
             placement.updateMatrix();
             firs.setMatrixAt(instance, placement.matrix);
-            firs.setColorAt(instance, tint.setScalar(0.78 + noise(seed * 7, 5) * 0.4));
+            firs.setColorAt(instance, tint.setScalar(0.7 + noise(seed * 7, 5) * 0.6));
         });
 
+        firs.castShadow = true;
         group.add(firs);
     });
 
     return group;
 }
 
-/** Far hills around the scenery, tall enough to show over the firs. */
-export function buildFarHills(ground: Ground) {
-    const parts: BufferGeometry[] = [];
+/**
+ * Ridges around the scenery, one behind the other. Each is its own mesh, so the sky can wash the far ones
+ * out more than the near ones.
+ */
+export function buildRidges(ground: Ground) {
+    return [150, 300, 480].map((away, ring) => {
+        const parts: BufferGeometry[] = [];
+        const peaks = 26 + ring * 8;
 
-    for (let index = 0; index < 22; index++) {
-        const turn = (index / 22) * Math.PI * 2 + noise(index, 3) * 0.2;
-        const away = ground.reach + 190 + noise(index, 9) * 260;
-        const [radius, height] = [110 + noise(index, 17) * 120, 38 + noise(index, 23) * 70];
-
-        parts.push(
-            part(
-                new ConeGeometry(radius, height, 5 + Math.floor(noise(index, 29) * 3)),
-                PALETTE.hill,
-                new Matrix4()
-                    .makeTranslation(
-                        ground.centre[0] + Math.cos(turn) * away,
-                        ground.plain + height / 2 - 4,
-                        ground.centre[2] + Math.sin(turn) * away,
-                    )
-                    .multiply(new Matrix4().makeRotationY(noise(index, 31) * 6)),
-            ),
-        );
-    }
-
-    // Too far for the fog to treat them like the rest: their haze is set by the sky instead.
-    const material = new MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false });
-
-    return new Mesh(mergeGeometries(parts), material);
-}
-
-export function buildClouds(ground: Ground) {
-    const parts: BufferGeometry[] = [];
-
-    for (let index = 0; index < 9; index++) {
-        const turn = (index / 9) * Math.PI * 2 + noise(index, 41) * 0.5;
-        const away = 220 + noise(index, 43) * 420;
-        const size = 26 + noise(index, 47) * 30;
-        const at = new Matrix4().makeTranslation(
-            ground.centre[0] + Math.cos(turn) * away,
-            ground.plain + 120 + noise(index, 53) * 110,
-            ground.centre[2] + Math.sin(turn) * away,
-        );
-
-        for (let puff = 0; puff < 4; puff++) {
-            const scale = size * (0.55 + noise(index, puff) * 0.6);
+        for (let index = 0; index < peaks; index++) {
+            const turn = (index / peaks) * Math.PI * 2 + noise(index, ring) * 0.2;
+            const distance = ground.reach + away + noise(index, ring + 9) * 90;
+            const [radius, height] = [
+                70 + noise(index, ring + 17) * 110,
+                (26 + noise(index, ring + 23) * 60) * (1 + ring * 0.45),
+            ];
 
             parts.push(
                 part(
-                    new IcosahedronGeometry(1, 0),
-                    PALETTE.paper,
-                    at
-                        .clone()
-                        .multiply(
-                            new Matrix4().makeTranslation(
-                                (puff - 1.5) * size * 0.75,
-                                noise(puff, index) * size * 0.2,
-                                0,
-                            ),
+                    new ConeGeometry(radius, height, 4 + Math.floor(noise(index, ring + 29) * 3)),
+                    PALETTE.ridge,
+                    new Matrix4()
+                        .makeTranslation(
+                            ground.centre[0] + Math.cos(turn) * distance,
+                            ground.plain + height / 2 - 6,
+                            ground.centre[2] + Math.sin(turn) * distance,
                         )
-                        .multiply(new Matrix4().makeScale(scale, scale * 0.45, scale * 0.8)),
+                        .multiply(new Matrix4().makeRotationY(noise(index, ring + 31) * 6)),
                 ),
             );
         }
+
+        // Too far for the fog to treat them like the rest: their haze is set by the sky instead.
+        return new Mesh(
+            mergeGeometries(parts),
+            new MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false }),
+        );
+    });
+}
+
+/** Banks of mist lying among the firs, which take the colour of the horizon. */
+export function buildMist(path: RunnerPath, ground: Ground) {
+    const material = new SpriteMaterial({
+        map: softDisc(),
+        transparent: true,
+        opacity: 0.09,
+        depthWrite: false,
+        fog: false,
+    });
+    const group = new Group();
+
+    for (let distance = 10; distance < path.points.length - 10; distance += 13) {
+        const side = noise(distance, 71) > 0.5 ? 1 : -1;
+        const [x, , z] = beside(path, distance, side * (20 + noise(distance, 73) * 38));
+        const bank = new Sprite(material);
+
+        bank.position.set(x, ground.heightAt(x, z) + 1.6 + noise(distance, 79) * 1.6, z);
+        bank.scale.set(46 + noise(distance, 83) * 40, 5 + noise(distance, 89) * 4, 1);
+        group.add(bank);
     }
 
-    return new Mesh(
-        mergeGeometries(parts),
-        new MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false }),
+    return { group, material };
+}
+
+/** A soft halo around something that shines, brighter than the scene's lighting alone would make it. */
+export function glow(color: ColorRepresentation, size: number) {
+    const halo = new Sprite(
+        new SpriteMaterial({
+            map: softDisc(),
+            color,
+            transparent: true,
+            blending: AdditiveBlending,
+            depthWrite: false,
+            fog: false,
+        }),
     );
+
+    halo.scale.set(size, size, 1);
+
+    return halo;
 }
 
 export interface Arch {
     group: Group;
     banner: MeshLambertMaterial;
+    halo: SpriteMaterial | null;
     /** Bulbs and the light they throw, for arches that are reached at night. */
     bulbs: MeshBasicMaterial | null;
     light: PointLight | null;
@@ -388,15 +406,30 @@ export function buildArch(path: RunnerPath, distance: number, label: string, lit
         group.add(new Mesh(mergeGeometries(string), bulbs), light);
     }
 
+    let halo: SpriteMaterial | null = null;
+
+    if (lit) {
+        const around = glow(PALETTE.bulb, 15);
+
+        around.position.set(0, leg + radius * 0.55, -0.4);
+        halo = around.material;
+        group.add(around);
+    }
+
+    group.traverse((child) => {
+        child.castShadow = child instanceof Mesh;
+    });
     place(group, path, distance, 0);
 
-    return { group, banner: banner.material, bulbs, light };
+    return { group, banner: banner.material, halo, bulbs, light };
 }
 
 /** What stands beside the path a few metres past a stop, for the runner to look at while the stage holds. */
 export function buildProp(kind: StageProp, path: RunnerPath, stop: number, flagColors: string[], material: Material) {
     const group = new Group();
     const clearings: Vec3[] = [];
+    const lights: SpriteMaterial[] = [];
+    const lamps: PointLight[] = [];
 
     if (kind === 'flags') {
         const colors = flagColors.length > 0 ? flagColors : [PALETTE.brand];
@@ -409,11 +442,22 @@ export function buildProp(kind: StageProp, path: RunnerPath, stop: number, flagC
         });
     }
 
-    if (kind === 'heart') {
-        const heart = new Mesh(heartOnAPole(), material);
+    if (kind === 'lanterns') {
+        for (let index = 0; index < 7; index++) {
+            const lantern = new Mesh(lanternOnAPost(), material);
+            const halo = glow(PALETTE.bulb, 2.6);
 
-        stand(heart, path, stop, 12, 3.6, 2.6);
-        group.add(heart);
+            place(lantern, path, stop + 7 + index * 3.4, index % 2 === 0 ? 2.5 : -2.5);
+            halo.position.copy(lantern.position).setY(lantern.position.y + 1.25);
+            lights.push(halo.material);
+            group.add(lantern, halo);
+        }
+
+        const warmth = new PointLight(PALETTE.bulb, 0, 26, 1.5);
+
+        warmth.position.set(...beside(path, stop + 13, 0, 1.6));
+        lamps.push(warmth);
+        group.add(warmth);
     }
 
     if (kind === 'refreshments') {
@@ -424,7 +468,11 @@ export function buildProp(kind: StageProp, path: RunnerPath, stop: number, flagC
         group.add(table);
     }
 
-    return { group, clearings };
+    group.traverse((child) => {
+        child.castShadow = child instanceof Mesh;
+    });
+
+    return { group, clearings, lights, lamps };
 }
 
 /** Stands an object on the path's level at `distance`, `lateral` metres to its right, facing the way the runners go. */
@@ -460,54 +508,54 @@ function stand(object: Object3D, path: RunnerPath, stop: number, ahead: number, 
     object.rotation.y = Math.atan2(lookX, lookZ);
 }
 
-function tallFir() {
-    return mergeGeometries([
-        part(new CylinderGeometry(0.16, 0.24, 1.3, 5), PALETTE.trunk, new Matrix4().makeTranslation(0, 0.65, 0)),
-        part(new ConeGeometry(1.5, 2.3, 6), PALETTE.fir[0], new Matrix4().makeTranslation(0, 2.1, 0)),
-        part(new ConeGeometry(1.15, 2.0, 6), PALETTE.fir[1], new Matrix4().makeTranslation(0, 3.3, 0)),
-        part(new ConeGeometry(0.75, 1.8, 6), PALETTE.fir[2], new Matrix4().makeTranslation(0, 4.5, 0)),
-    ]);
-}
+/** A fir of `tiers` drooping skirts of needles, `height` metres tall and `radius` wide at its foot. */
+function fir(tiers: number, radius: number, height: number) {
+    const bare = height * 0.14;
+    const parts = [
+        part(
+            new CylinderGeometry(0.1, 0.24, height * 0.5, 5),
+            PALETTE.trunk,
+            new Matrix4().makeTranslation(0, height * 0.25, 0),
+        ),
+    ];
 
-function broadFir() {
-    return mergeGeometries([
-        part(new CylinderGeometry(0.2, 0.28, 1.1, 5), PALETTE.trunk, new Matrix4().makeTranslation(0, 0.55, 0)),
-        part(new ConeGeometry(1.8, 2.5, 5), PALETTE.fir[1], new Matrix4().makeTranslation(0, 2.0, 0)),
-        part(new ConeGeometry(1.2, 2.1, 5), PALETTE.fir[2], new Matrix4().makeTranslation(0, 3.4, 0)),
-    ]);
+    for (let tier = 0; tier < tiers; tier++) {
+        const share = tier / tiers;
+        const [width, tall] = [radius * (1 - share * 0.86), ((height - bare) / tiers) * 1.9];
+
+        parts.push(
+            part(
+                new ConeGeometry(width, tall, 7, 1, true),
+                PALETTE.fir[tier % PALETTE.fir.length],
+                new Matrix4()
+                    .makeTranslation(0, bare + (height - bare) * share + tall / 2, 0)
+                    .multiply(new Matrix4().makeRotationY(tier * 0.7)),
+            ),
+        );
+    }
+
+    return mergeGeometries(parts);
 }
 
 /** A tall banner on a pole, the kind that lines a race course. */
 function featherFlag(color: string) {
     return mergeGeometries([
         part(new CylinderGeometry(0.045, 0.045, 3.6, 5), PALETTE.paper, new Matrix4().makeTranslation(0, 1.8, 0)),
-        part(new BoxGeometry(0.62, 2.4, 0.05), color, new Matrix4().makeTranslation(0.36, 2.35, 0)),
+        part(new BoxGeometry(0.46, 2.7, 0.04), color, new Matrix4().makeTranslation(0.27, 2.2, 0)),
         part(new ConeGeometry(0.3, 0.12, 6), PALETTE.ink, new Matrix4().makeTranslation(0, 0.06, 0)),
     ]);
 }
 
-function heartOnAPole() {
-    const outline = new Shape();
-
-    outline.moveTo(5, 5);
-    outline.bezierCurveTo(5, 5, 4, 0, 0, 0);
-    outline.bezierCurveTo(-6, 0, -6, 7, -6, 7);
-    outline.bezierCurveTo(-6, 11, -3, 15.4, 5, 19);
-    outline.bezierCurveTo(12, 15.4, 16, 11, 16, 7);
-    outline.bezierCurveTo(16, 7, 16, 0, 10, 0);
-    outline.bezierCurveTo(7, 0, 5, 5, 5, 5);
-
-    // The outline is drawn point up, 22 units wide: turned over and brought to a little over two metres.
-    const heart = new ExtrudeGeometry(outline, { depth: 4, bevelEnabled: false, curveSegments: 3 }).center();
-    const upright = new Matrix4()
-        .makeTranslation(0, 3.5, 0)
-        .multiply(new Matrix4().makeScale(0.13, 0.13, 0.13))
-        .multiply(new Matrix4().makeRotationZ(Math.PI));
-
+/** A lantern on a short post, of the kind that marks a path at dusk. */
+function lanternOnAPost() {
     return mergeGeometries([
-        part(heart, PALETTE.brandBright, upright),
-        part(new CylinderGeometry(0.07, 0.07, 2.4, 5), PALETTE.paper, new Matrix4().makeTranslation(0, 1.2, 0)),
-        part(new ConeGeometry(0.34, 0.14, 6), PALETTE.ink, new Matrix4().makeTranslation(0, 0.07, 0)),
+        part(new CylinderGeometry(0.035, 0.045, 1.05, 5), PALETTE.ink, new Matrix4().makeTranslation(0, 0.525, 0)),
+        part(new BoxGeometry(0.26, 0.34, 0.26), PALETTE.bulb, new Matrix4().makeTranslation(0, 1.25, 0)),
+        part(
+            new ConeGeometry(0.26, 0.16, 4),
+            PALETTE.ink,
+            new Matrix4().makeTranslation(0, 1.5, 0).multiply(new Matrix4().makeRotationY(Math.PI / 4)),
+        ),
     ]);
 }
 
@@ -516,7 +564,7 @@ function refreshmentStand() {
     const parts = [
         part(
             new ConeGeometry(2.5, 1.1, 4),
-            PALETTE.paper,
+            PALETTE.canvas,
             new Matrix4().makeTranslation(0, 3.0, 0).multiply(new Matrix4().makeRotationY(Math.PI / 4)),
         ),
         part(new BoxGeometry(3.4, 0.32, 3.4), PALETTE.brand, new Matrix4().makeTranslation(0, 2.36, 0)),
@@ -618,11 +666,37 @@ function painted(positions: number[], colors: number[]) {
     return geometry;
 }
 
-/** Firs gather in clumps and thin out away from the path. */
+/** Firs gather in clumps, thickest a little way off the path, and thin out far from it. */
 function density(x: number, z: number, gap: number) {
     const clump = 0.5 + 0.5 * Math.sin(x * 0.043 + 0.7) * Math.sin(z * 0.051 + 1.9);
 
-    return (gap < 32 ? 0.62 : gap < 70 ? 0.5 : 0.3) * (0.25 + 0.75 * clump);
+    return (gap < 12 ? 0.5 : gap < 45 ? 0.85 : gap < 75 ? 0.6 : 0.35) * (0.35 + 0.65 * clump);
+}
+
+/** A white disc that fades to nothing at its edge, shared by the mist and the halos. */
+let disc: CanvasTexture | null = null;
+
+function softDisc() {
+    if (!disc) {
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+
+        canvas.width = canvas.height = 128;
+
+        if (context) {
+            const fade = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+
+            fade.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            fade.addColorStop(0.4, 'rgba(255, 255, 255, 0.45)');
+            fade.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            context.fillStyle = fade;
+            context.fillRect(0, 0, 128, 128);
+        }
+
+        disc = new CanvasTexture(canvas);
+    }
+
+    return disc;
 }
 
 function hills(x: number, z: number) {

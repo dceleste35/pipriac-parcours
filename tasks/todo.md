@@ -40,6 +40,7 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] `Course::outline` and `runner_course` sent by the home handler (longest course, 64 points in metres), with tests
 - [x] Path and timeline maths (`resources/js/lib/runner/`), covered by `npm test` (Vitest through Vite+, added to CI)
 - [x] Three.js scene: terrain, path, firs, arches, stop props, sky from day to night, headlamp
+- [x] Restyled after review (2026-12-14, "too basic, looks childish"): dark cinematic direction chosen by Dan. Muted palette, tall layered firs in a dense forest, three planes of ridges, mist, cast shadows, filmic tone mapping, halos, vignette and grain; lanterns replace the heart, clouds are gone
 - [x] `RunnerView` shell: classic and immersive modes, sticky scene, panels in flow, stage rail, skip link
 - [x] Home sections turned into stages; figures and partners stay below; the countdown moved to the registration stage
 - [x] Fallbacks (no WebGL, reduced motion), keyboard pass, off-screen pause
@@ -66,6 +67,7 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 
 - 71 Rust tests and 26 frontend tests pass; `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `npm run types:check`, `npm run check` and `npm run build` are clean. The scene is its own chunk (about 150 kB gzipped), requested on the home page only.
 - Checked in the browser at 1440 × 900 and 390 × 844 with the local 10 km course: the five stops, day to night, the headlamp, both arches, the props, the rail and its anchors, tabbing into a stage that has not arrived yet. Console free of errors.
+- After the restyle, the five stops were looked at again at both sizes, console free of errors. The keyboard pass, the fallbacks and the off-screen pause were not run again: the restyle did not touch them.
 - Fallbacks checked: reduced motion (emulated by overriding `matchMedia`) and a lost WebGL context both give the classic sections with every link. The gallery page requests nothing of the scene.
 - The loop draws no frame once the camera has settled, nor while the section is off screen.
 - The procedural path was checked by building the scene without an outline on a scratch canvas, not by emptying the database.

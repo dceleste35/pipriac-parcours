@@ -34,7 +34,7 @@ export default function Home({ races, partners, runner_course }: Props) {
                 stages={[
                     { id: 'depart', label: 'Départ', content: <Opening course={runner_course} /> },
                     { id: 'courses', label: 'Les courses', prop: 'flags', content: <Races races={races} /> },
-                    { id: 'solidarite', label: 'Solidarité', prop: 'heart', content: <Solidarity /> },
+                    { id: 'solidarite', label: 'Solidarité', prop: 'lanterns', content: <Solidarity /> },
                     { id: 'benevoles', label: 'Bénévoles', prop: 'refreshments', content: <Volunteers /> },
                     { id: 'inscription', label: 'Inscription', content: <Registration /> },
                 ]}

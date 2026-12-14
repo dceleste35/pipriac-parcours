@@ -196,7 +196,11 @@ function Run({ stages, course, flagColors, skipTo, onFailure }: Props & { onFail
             scene?.resize(canvas.clientWidth, canvas.clientHeight, wide.matches ? 'side' : 'below');
             measure();
             follow();
-            wake();
+
+            // Resizing empties the canvas: it is redrawn at once, not a frame later, so it never shows blank.
+            if (scene && shown !== null) {
+                scene.render(shown);
+            }
         };
 
         // Tabbing into a stage that has not arrived yet brings the run to its stop.
@@ -288,12 +292,15 @@ function Run({ stages, course, flagColors, skipTo, onFailure }: Props & { onFail
 
             <div
                 aria-hidden="true"
-                className="pointer-events-none sticky top-18 -z-10 -mb-[calc(100lvh-4.5rem)] h-[calc(100lvh-4.5rem)] overflow-hidden bg-[linear-gradient(#3f8ad8,#cfe7f6_58%,#6a9a58_58%,#5f9a4a)]"
+                className="pointer-events-none sticky top-18 -z-10 -mb-[calc(100lvh-4.5rem)] h-[calc(100lvh-4.5rem)] overflow-hidden bg-[linear-gradient(#3a5266,#a7b3b4_58%,#2c3a2b_58%,#1c261c)]"
             >
                 <canvas
                     ref={canvasRef}
                     className={`block h-full w-full transition-opacity duration-700 ${ready ? 'opacity-100' : 'opacity-0'}`}
                 />
+                {/* A darker rim and a film grain: cheap in CSS, and they take the computer-drawn edge off the picture. */}
+                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(13,13,15,0.45))]" />
+                <div className="absolute inset-0 opacity-20 mix-blend-overlay" style={{ backgroundImage: GRAIN }} />
                 <div className="absolute inset-0 bg-linear-to-t from-ink/90 via-ink/55 via-45% to-transparent to-85% opacity-(--opening) lg:bg-linear-to-r lg:from-ink/85 lg:via-ink/45 lg:via-40% lg:to-70%" />
             </div>
 
@@ -348,6 +355,8 @@ function Run({ stages, course, flagColors, skipTo, onFailure }: Props & { onFail
         </div>
     );
 }
+
+const GRAIN = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E")`;
 
 let webgl: boolean | null = null;
 

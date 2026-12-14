@@ -16,7 +16,7 @@ import {
     SpotLight,
     Vector3,
 } from 'three';
-import type { Camera, MeshLambertMaterial, Scene } from 'three';
+import type { Camera, Scene } from 'three';
 
 /** The sky and its light at one moment of the run. `at` goes from 0, at the start line, to 1, at the finish. */
 interface Moment {
@@ -38,122 +38,119 @@ interface Moment {
     headlamp: number;
 }
 
-/** A run that starts in full daylight, meets the sunset three quarters of the way and finishes by headlamp. */
+/** A run that starts under a low, hazy afternoon sun, meets the sunset three quarters of the way and ends by headlamp. */
 const DAY: Moment[] = [
     {
         at: 0,
-        zenith: '#3f8ad8',
-        horizon: '#cfe7f6',
-        sight: 330,
-        sun: '#fff3da',
-        sunlight: 2.3,
-        sunHeight: 52,
-        skylight: '#dcefff',
-        groundlight: '#6d8f58',
-        ambient: 1.7,
+        zenith: '#3f6079',
+        horizon: '#b4c2c4',
+        sight: 215,
+        sun: '#ffe4bd',
+        sunlight: 3.0,
+        sunHeight: 30,
+        skylight: '#b7c5cf',
+        groundlight: '#4a5a40',
+        ambient: 2.1,
         moonlight: 0,
         stars: 0,
         headlamp: 0,
     },
     {
         at: 0.36,
-        zenith: '#4788d2',
-        horizon: '#ecdfc2',
-        sight: 320,
-        sun: '#ffe6bb',
-        sunlight: 2.2,
-        sunHeight: 26,
-        skylight: '#e6e6f0',
-        groundlight: '#75895a',
-        ambient: 1.5,
+        zenith: '#324760',
+        horizon: '#c8aa86',
+        sight: 205,
+        sun: '#ffca8c',
+        sunlight: 3.0,
+        sunHeight: 12,
+        skylight: '#c9bfb4',
+        groundlight: '#4c4632',
+        ambient: 1.8,
         moonlight: 0,
         stars: 0,
         headlamp: 0,
     },
     {
         at: 0.54,
-        zenith: '#5a79c0',
-        horizon: '#f6b36a',
-        sight: 290,
-        sun: '#ffab52',
-        sunlight: 2.0,
-        sunHeight: 9,
-        skylight: '#ffd6a3',
-        groundlight: '#6f5c3c',
-        ambient: 1.05,
+        zenith: '#28304d',
+        horizon: '#de8748',
+        sight: 190,
+        sun: '#ff9646',
+        sunlight: 2.8,
+        sunHeight: 4.5,
+        skylight: '#dc9c6c',
+        groundlight: '#281e17',
+        ambient: 1.3,
         moonlight: 0,
-        stars: 0,
+        stars: 0.05,
         headlamp: 0,
     },
     {
         at: 0.72,
-        zenith: '#2a2c63',
-        horizon: '#df6f68',
-        sight: 240,
-        sun: '#ff6f4f',
-        sunlight: 0.75,
-        sunHeight: -2,
-        skylight: '#8a72ad',
-        groundlight: '#322a44',
-        ambient: 0.7,
+        zenith: '#141833',
+        horizon: '#873c3d',
+        sight: 160,
+        sun: '#ff5636',
+        sunlight: 0.6,
+        sunHeight: -3,
+        skylight: '#584774',
+        groundlight: '#14111e',
+        ambient: 0.85,
         moonlight: 0.05,
-        stars: 0.25,
-        headlamp: 0.15,
+        stars: 0.35,
+        headlamp: 0.25,
     },
     {
         at: 0.87,
-        zenith: '#060a1c',
-        horizon: '#121938',
-        sight: 150,
-        sun: '#ff5a3c',
+        zenith: '#04060f',
+        horizon: '#0b1022',
+        sight: 115,
+        sun: '#ff5636',
         sunlight: 0,
         sunHeight: -14,
-        skylight: '#2a3a78',
-        groundlight: '#0b0e1a',
-        ambient: 0.42,
-        moonlight: 0.32,
+        skylight: '#22305f',
+        groundlight: '#08090f',
+        ambient: 0.4,
+        moonlight: 0.3,
         stars: 1,
         headlamp: 1,
     },
     {
         at: 1,
-        zenith: '#050818',
-        horizon: '#0f1530',
-        sight: 140,
-        sun: '#ff5a3c',
+        zenith: '#03050c',
+        horizon: '#090d1c',
+        sight: 105,
+        sun: '#ff5636',
         sunlight: 0,
         sunHeight: -20,
-        skylight: '#27356f',
-        groundlight: '#0a0c17',
-        ambient: 0.4,
-        moonlight: 0.34,
+        skylight: '#1f2b56',
+        groundlight: '#07080d',
+        ambient: 0.3,
+        moonlight: 0.32,
         stars: 1,
         headlamp: 1,
     },
 ];
 
 const DOME_RADIUS = 1500;
-const HEADLAMP_CANDELA = 70;
+const HEADLAMP_CANDELA = 120;
 const MOON_HEIGHT = 34;
+const SHADOW_REACH = 95;
 
 export interface Sky {
     /** Sets the sky, the lights and the fog for a moment of the run, around where the camera now stands. */
     update: (at: number, camera: Camera) => void;
     /** 0 by day, 1 in the dark: for what should only glow at night. */
     darkness: () => number;
+    /** The colour of the horizon and of the fog, for what must melt into them. Changes with each update. */
+    horizon: Color;
 }
 
 /**
  * Builds the sky into the scene. The sun sets in `sunset`, a compass-like direction on the ground chosen so the
  * runner faces it at dusk, and the moon rises in `moonrise`.
  */
-export function buildSky(
-    scene: Scene,
-    camera: Camera,
-    sunset: [number, number],
-    moonrise: [number, number],
-    haze: MeshLambertMaterial[],
-): Sky {
+export function buildSky(scene: Scene, camera: Camera, sunset: [number, number], moonrise: [number, number]): Sky {
     const dome = new Mesh(
         new SphereGeometry(DOME_RADIUS, 24, 12),
         new ShaderMaterial({
@@ -187,7 +184,7 @@ export function buildSky(
                     float height = max(direction.y, 0.0);
                     vec3 color = mix(horizon, zenith, pow(height, 0.5));
 
-                    color += glow * pow(max(dot(direction, towardsSun), 0.0), 5.0) * (1.0 - height);
+                    color += glow * pow(max(dot(direction, towardsSun), 0.0), 3.0) * (1.0 - height * 0.6);
                     gl_FragColor = vec4(color, 1.0);
 
                     #include <colorspace_fragment>
@@ -198,9 +195,9 @@ export function buildSky(
     dome.renderOrder = -2;
     dome.frustumCulled = false;
 
-    const sun = new Mesh(new CircleGeometry(46, 14), new MeshBasicMaterial({ fog: false, depthWrite: false }));
+    const sun = new Mesh(new CircleGeometry(30, 24), new MeshBasicMaterial({ fog: false, depthWrite: false }));
     const moon = new Mesh(
-        new CircleGeometry(30, 14),
+        new CircleGeometry(22, 24),
         new MeshBasicMaterial({ color: '#eef1ff', fog: false, depthWrite: false, transparent: true }),
     );
     sun.renderOrder = moon.renderOrder = -1;
@@ -222,6 +219,15 @@ export function buildSky(
     const skylight = new HemisphereLight();
     const sunlight = new DirectionalLight();
     const moonlight = new DirectionalLight('#8fa6ff');
+
+    // The low sun lays the firs' shadows across the path. They follow the runner, a hundred metres around.
+    sunlight.castShadow = true;
+    sunlight.shadow.mapSize.setScalar(window.innerWidth < 700 ? 1024 : 2048);
+    sunlight.shadow.camera.left = sunlight.shadow.camera.bottom = -SHADOW_REACH;
+    sunlight.shadow.camera.right = sunlight.shadow.camera.top = SHADOW_REACH;
+    sunlight.shadow.camera.near = 1;
+    sunlight.shadow.camera.far = 420;
+    sunlight.shadow.normalBias = 0.6;
     const headlamp = new SpotLight('#fff0d4', 0, 75, 0.55, 0.7, 1.35);
 
     // The lamp sits on the runner's forehead and looks a little down, where the feet will land.
@@ -254,18 +260,13 @@ export function buildSky(
 
             shade(dome.material.uniforms.zenith.value as Color, (moment) => moment.zenith);
             (dome.material.uniforms.horizon.value as Color).copy(horizon);
-            shade(dome.material.uniforms.glow.value as Color, (moment) => moment.sun).multiplyScalar(0.55 * (1 - dark));
+            shade(dome.material.uniforms.glow.value as Color, (moment) => moment.sun).multiplyScalar(0.7 * (1 - dark));
             (dome.material.uniforms.towardsSun.value as Vector3).copy(towardsSun);
             dome.position.copy(viewer.position);
 
             fog.color.copy(horizon);
             fog.far = blend((moment) => moment.sight);
             fog.near = fog.far * 0.12;
-
-            // Far hills and clouds are beyond the fog: they take a share of the horizon's colour instead.
-            for (const material of haze) {
-                material.emissive.copy(horizon).multiplyScalar(0.45);
-            }
 
             shade(sun.material.color, (moment) => moment.sun);
             sun.position.copy(viewer.position).addScaledVector(towardsSun, DOME_RADIUS * 0.9);
@@ -282,7 +283,8 @@ export function buildSky(
 
             shade(sunlight.color, (moment) => moment.sun);
             sunlight.intensity = blend((moment) => moment.sunlight);
-            sunlight.position.copy(viewer.position).addScaledVector(towardsSun, 100);
+            sunlight.position.copy(viewer.position).addScaledVector(towardsSun, 200);
+            sunlight.castShadow = sunlight.intensity > 0.05 && towardsSun.y > 0.02;
             sunlight.target.position.copy(viewer.position);
 
             moonlight.intensity = blend((moment) => moment.moonlight);
@@ -292,6 +294,7 @@ export function buildSky(
             headlamp.intensity = HEADLAMP_CANDELA * blend((moment) => moment.headlamp);
         },
         darkness: () => dark,
+        horizon,
     };
 }
 
