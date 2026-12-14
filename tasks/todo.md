@@ -44,6 +44,7 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] Ground made realistic on request (2026-12-14): smooth, textured soil whose colour drifts between moss, earth and needle litter, a gravel path with ruts and ragged edges, tufts of grass and stones along it
 - [x] Props rebuilt on request (2026-12-14): smooth inflatable arches printed with the event's name, guyed and weighted, with a timing mat and crowd barriers; feather flags carrying each race's name; hanging storm lanterns; a refreshment stand with its sign, table, urns, cups and oranges, lit by a lamp
 - [x] Firs rebuilt in two levels of detail, measured before and after (2026-12-14): modelled branch by branch within 21 m of the path, a crossed picture beyond; forest and grass cut into plots hidden past the fog
+- [x] The event's logo printed at the crown of each arch, its name enlarged up both sides and the board over the crown removed on request, "Départ" and "Arrivée" moved to the feet (2026-12-14), loaded with anonymous cross-origin access so the texture stays readable when assets come from the dev server or a CDN
 - [x] `RunnerView` shell: classic and immersive modes, sticky scene, panels in flow, stage rail, skip link
 - [x] Home sections turned into stages; figures and partners stay below; the countdown moved to the registration stage
 - [x] Fallbacks (no WebGL, reduced motion), keyboard pass, off-screen pause

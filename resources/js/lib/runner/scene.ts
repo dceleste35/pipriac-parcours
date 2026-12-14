@@ -11,6 +11,7 @@ import {
 } from 'three';
 import type { Material, MeshLambertMaterial, PointLight, SpriteMaterial } from 'three';
 
+import logoUrl from '../../../images/logo-perdrilaise.webp';
 import type { OutlinePoint } from '../../types';
 import { forwardAt, pathFromOutline, pointAt, proceduralPath } from './path';
 import type { Vec3 } from './path';
@@ -70,10 +71,10 @@ export async function createRunnerScene({
     flags,
     labels,
 }: RunnerSceneOptions): Promise<RunnerScene> {
-    // The arches' banners are drawn in the site's display face: worth a short wait, not a long one.
-    await Promise.race([
-        document.fonts.load('800 176px "Barlow Condensed"'),
-        new Promise((resolve) => window.setTimeout(resolve, 1200)),
+    // The arches are printed in the site's display face and with its logo: worth a short wait, not a long one.
+    const [logo] = await Promise.all([
+        Promise.race([picture(logoUrl), pause(1500).then(() => null)]),
+        Promise.race([document.fonts.load('800 176px "Barlow Condensed"'), pause(1200)]),
     ]);
 
     const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -141,8 +142,11 @@ export async function createRunnerScene({
     }
 
     const arches = path.loop
-        ? [buildArch(path, path.start, labels.loop, true)]
-        : [buildArch(path, path.start, labels.start, false), buildArch(path, path.finish, labels.finish, true)];
+        ? [buildArch(path, path.start, labels.loop, true, logo)]
+        : [
+              buildArch(path, path.start, labels.start, false, logo),
+              buildArch(path, path.finish, labels.finish, true, logo),
+          ];
     const [ridges, mist] = [buildRidges(ground), buildMist(path, ground)];
     const forest = buildFirs(path, ground, clearings);
     const undergrowth = buildUndergrowth(path, ground);
@@ -196,7 +200,6 @@ export async function createRunnerScene({
             }
 
             for (const arch of arches) {
-                arch.banner.emissiveIntensity = 0.2 + 0.6 * dark;
                 arch.bulbs?.color.set(PALETTE.bulb).multiplyScalar(0.35 + 0.65 * dark);
 
                 if (arch.halo) {
@@ -242,6 +245,24 @@ export async function createRunnerScene({
             renderer.dispose();
         },
     };
+}
+
+/** An image once it has loaded, or nothing if it cannot be. */
+function picture(url: string) {
+    return new Promise<HTMLImageElement | null>((resolve) => {
+        const image = new Image();
+
+        // Assets may be served from another origin (the dev server, a CDN): without this the arch's skin could not be read back.
+        image.crossOrigin = 'anonymous';
+
+        image.onload = () => resolve(image);
+        image.onerror = () => resolve(null);
+        image.src = url;
+    });
+}
+
+function pause(milliseconds: number) {
+    return new Promise<void>((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
 /** A ground direction turned by `angle` degrees to the runner's right. */

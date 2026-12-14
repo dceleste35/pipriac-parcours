@@ -382,7 +382,7 @@ export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[]) {
                 continue;
             }
 
-            if (clearings.some((spot) => Math.hypot(spot[0] - treeX, spot[2] - treeZ) < 5.5)) {
+            if (clearings.some((spot) => Math.hypot(spot[0] - treeX, spot[2] - treeZ) < 8)) {
                 continue;
             }
 
@@ -558,7 +558,6 @@ export function glow(color: ColorRepresentation, size: number) {
 
 export interface Arch {
     group: Group;
-    banner: MeshLambertMaterial;
     halo: SpriteMaterial | null;
     /** Bulbs and the light they throw, for arches that are reached at night. */
     bulbs: MeshBasicMaterial | null;
@@ -567,9 +566,15 @@ export interface Arch {
 
 /**
  * An inflatable arch across the path at `distance`, as at a real start line: guyed and weighted, a timing mat
- * under it, barriers leading up to it, and its banner facing the runners who come to it.
+ * under it, barriers leading up to it, and its name on its feet.
  */
-export function buildArch(path: RunnerPath, distance: number, label: string, lit: boolean): Arch {
+export function buildArch(
+    path: RunnerPath,
+    distance: number,
+    label: string,
+    lit: boolean,
+    logo: HTMLImageElement | null,
+): Arch {
     const [radius, tube, leg] = [3.7, 0.55, 1.7];
     const spine: Vector3[] = [new Vector3(radius, 0, 0), new Vector3(radius, leg * 0.5, 0)];
 
@@ -581,7 +586,7 @@ export function buildArch(path: RunnerPath, distance: number, label: string, lit
 
     spine.push(new Vector3(-radius, leg * 0.5, 0), new Vector3(-radius, 0, 0));
 
-    const skin = archSkin();
+    const skin = archSkin(logo, label);
     const body = new Mesh(
         new TubeGeometry(new CatmullRomCurve3(spine, false, 'catmullrom', 0.15), 72, tube, 16),
         new MeshLambertMaterial({ map: skin, bumpMap: skin, bumpScale: 1.5 }),
@@ -630,19 +635,8 @@ export function buildArch(path: RunnerPath, distance: number, label: string, lit
     }
 
     const group = new Group();
-    const banner = new Mesh(
-        new PlaneGeometry(4.7, 1.15),
-        new MeshLambertMaterial({
-            map: lettering(label, PALETTE.ink, PALETTE.paper),
-            emissive: '#ffffff',
-            emissiveIntensity: 0.25,
-        }),
-    );
 
-    banner.material.emissiveMap = banner.material.map;
-    banner.position.set(0, leg + radius + 0.15, -tube - 0.07);
-    banner.rotation.y = Math.PI;
-    group.add(body, new Mesh(mergeGeometries(fittings), roundedMaterial()), banner);
+    group.add(body, new Mesh(mergeGeometries(fittings), roundedMaterial()));
 
     let bulbs: MeshBasicMaterial | null = null;
     let light: PointLight | null = null;
@@ -680,7 +674,7 @@ export function buildArch(path: RunnerPath, distance: number, label: string, lit
     });
     place(group, path, distance, 0);
 
-    return { group, banner: banner.material, halo, bulbs, light };
+    return { group, halo, bulbs, light };
 }
 
 /** A race named on the flag that flies its colour. */
@@ -1242,13 +1236,17 @@ function strut(from: Vec3, to: Vec3, radius: number, color: ColorRepresentation)
     );
 }
 
+/** Pixels of an arch's skin per metre, along the arch and around its tube, and the printed logo's height in metres. */
+const SKIN = { along: 136, around: 74 };
+const LOGO_HEIGHT = 1.5;
+
 /** The material of what is manufactured: coloured per vertex like the rest, but rounded where it is round. */
 function roundedMaterial() {
     return new MeshLambertMaterial({ vertexColors: true });
 }
 
-/** The skin of an inflatable arch: the event's red, sewn in panels, its name printed along it. */
-function archSkin() {
+/** The skin of an inflatable arch: the event's red, sewn in panels, its name and its logo printed along it. */
+function archSkin(logo: HTMLImageElement | null, label: string) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
 
@@ -1267,12 +1265,36 @@ function archSkin() {
         }
 
         context.fillStyle = PALETTE.paper;
-        context.font = '800 92px "Barlow Condensed", "Arial Narrow", sans-serif';
         context.textAlign = 'center';
         context.textBaseline = 'middle';
 
-        for (const along of [0.22, 0.78]) {
-            context.fillText('LA PERDRILAISE', canvas.width * along, canvas.height * 0.5);
+        // The event's name up both sides, and which line this is on each foot.
+        for (const side of [0, 1]) {
+            context.font = '800 112px "Barlow Condensed", "Arial Narrow", sans-serif';
+            context.fillText('LA PERDRILAISE', canvas.width * (side === 0 ? 0.275 : 0.725), canvas.height * 0.51);
+            context.font = '800 64px "Barlow Condensed", "Arial Narrow", sans-serif';
+            context.fillText(
+                label.toUpperCase(),
+                canvas.width * (side === 0 ? 0.072 : 0.928),
+                canvas.height * 0.51,
+                canvas.width * 0.11,
+            );
+        }
+
+        if (logo) {
+            // The skin is stretched more along the arch than around it: the logo is drawn wide to come out true.
+            const [width, height] = [
+                (LOGO_HEIGHT * SKIN.along * logo.naturalWidth) / logo.naturalHeight,
+                LOGO_HEIGHT * SKIN.around,
+            ];
+            // At the crown, where the arch runs level and the logo stands upright.
+            const [x, y] = [canvas.width / 2 - width / 2, canvas.height / 2 - height / 2];
+
+            context.fillStyle = '#ffffff';
+            context.beginPath();
+            context.roundRect(x - 12, y - 5, width + 24, height + 10, 10);
+            context.fill();
+            context.drawImage(logo, x, y, width, height);
         }
     }
 
