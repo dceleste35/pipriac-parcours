@@ -22,6 +22,7 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 - [x] `laravel course:import <race> <file.gpx>` to attach a course from the command line
 - [x] Real 5 km and 10 km GPX imported locally (2026-12-14) and checked against Garmin: 5.135 km vs 5.13, 9.996 km vs 10.01; climb +31 m vs +26 and +47.6 m vs +49. They live in the local database only: import them again on each environment
 - [x] Course map given real volume (2026-12-14): buildings extruded at their height and woods planted with individual trees, both from IGN's `PLAN.IGN` vector tiles (checked over Pipriac: 1,343 buildings with a height in one tile); 3D gates at start and finish, a track that keeps a road's width, a lower fly-through behind the runner
+- [x] Course map on the real surface (2026-12-14, on request): relief now comes from IGN's surface model (`ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS`, raw heights decoded in `lib/surface.ts`), which replaces the extruded buildings and the planted trees; bare-ground tiles as fallback; fly-through raised so the surface reads well
 
 ## Step 4 — Admin
 
@@ -97,3 +98,4 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
   | Light detail | 67,000 | 49,000 | 677,000 | 100 ms |
 
   The light level models firs within 13 m instead of 21, thins the grass, drops cast shadows, the ground's bump and antialiasing, and caps sharpness at 1.5. When frames still drag, `lighten()` drops shadows (full level), then sharpness down to 1. The steps were checked by calling them, not by slowing a device down: nothing here was run on a real phone.
+- Real-surface check (2026-12-14): Google Earth shows a flat photo over Pipriac (no 3D mesh); IGN's LiDAR HD layers return no data there yet (they do over Rennes); IGN's photogrammetric surface model covers both courses entirely. Looked at in the browser at 1440 px and 390 px: from the height of the new fly-through it reads as a real landscape. Known limits: a height field has no vertical walls, so skimmed from close by houses and trees look melted (the reason the fly-through was raised), and the track, draped on the surface, climbs over the hedges that overhang it. Weight: 260 kB a relief tile, 65 kB on a phone (half the detail); 20 s of flight on a phone fetched 41 tiles, about 2.7 MB. Not measured on a real phone.

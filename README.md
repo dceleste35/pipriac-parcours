@@ -59,7 +59,7 @@ A race gets its course from a GPX file, uploaded in the admin or attached from t
 laravel course:import color-run path/to/course.gpx
 ```
 
-The file is read once: distance, climb and a simplified track are stored on the race. The race page then draws the track with MapLibre GL JS over IGN aerial imagery (Géoplateforme) draped on open elevation tiles (Mapzen terrain tiles hosted by AWS). Buildings stand at their real height and every wood is planted with trees, both read from IGN's vector map (`PLAN.IGN` on the Géoplateforme); the start and the finish are marked by a gate. All these sources are public and need no key.
+The file is read once: distance, climb and a simplified track are stored on the race. The race page then draws the track with MapLibre GL JS over IGN aerial imagery (Géoplateforme) draped on IGN's surface model, which carries the houses and the trees at their real height; a gate marks the start and the finish. Where the surface model has nothing, the relief falls back to open elevation tiles of the bare ground (Mapzen terrain tiles hosted by AWS). All these sources are public and need no key.
 
 ## Checks
 

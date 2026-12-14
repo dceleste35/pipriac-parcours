@@ -1,11 +1,11 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl';
+import type { AddProtocolAction, Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { bearingBetween, gate, kilometreMarks, measure, positionAt, turnTowards } from '../lib/course';
 import type { CourseLine, LngLat } from '../lib/course';
-import { plantTrees } from '../lib/woods';
+import { surfaceUrl, terrarium } from '../lib/surface';
 import type { Course } from '../types';
 
 interface Props {
@@ -18,21 +18,23 @@ type Status = 'loading' | 'ready' | 'unavailable';
 
 const ORTHO_TILES =
     'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
-const RELIEF_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
-// IGN's own map as vector tiles: buildings with their height, and the outline of every wood.
-const IGN_TILES = 'https://data.geopf.fr/tms/1.0.0/PLAN.IGN/{z}/{x}/{y}.pbf';
-/** Real heights are lost at this scale next to an exaggerated relief: buildings and woods are raised with it. */
-const HEIGHT_BOOST = 1.8;
-/** Trees appear from this zoom, around the middle of the view, and are planted again once it has moved this far. */
-const TREES_FROM_ZOOM = 14.5;
-const TREES = { radius: 650, replantAfter: 120, clearance: 9, boost: 1.25 };
+// Open relief of the bare ground, for the tiles IGN's surface model doesn't cover.
+const GROUND_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
+/** The made-up address scheme under which the map asks for a tile of IGN's surface model. */
+const SURFACE = 'ign-surface';
 const BRAND = '#9c0e0e';
 
-// Pipriac is gentle country: without exaggeration the relief reads as flat.
-const RELIEF_EXAGGERATION = 2.5;
+/**
+ * The relief is IGN's surface model, which has the houses and the trees in it, at their true height: raised any
+ * further, a height field with no vertical walls turns them into spires.
+ */
+const RELIEF_EXAGGERATION = 1;
+/** Heights a side asked for each tile of relief: fewer on a phone, where a tile at full size weighs 260 kB. */
+const RELIEF_SIZE = { full: 256, light: 128 };
 const OVERVIEW = { pitch: 55, bearing: -15 };
-// Low and close behind the runner, who stays in the lower half of the view: the camera aims a little ahead of them.
-const FLIGHT = { pitch: 76, zoom: 17, lookAheadMetres: 90, turnRate: 0.04, leadMetres: 55 };
+// From a little height, where roofs and treetops read as what they are: skimmed from close by, a surface with
+// no vertical walls looks melted. The camera aims a little ahead of the runner.
+const FLIGHT = { pitch: 62, zoom: 16.3, lookAheadMetres: 90, turnRate: 0.04, leadMetres: 40 };
 const LOOP_GAP_METRES = 60;
 
 const LOCALE = {
@@ -50,7 +52,6 @@ export function CourseMap3D({ course, color }: Props) {
     const mapRef = useRef<MapLibreMap | null>(null);
     const cursorRef = useRef<Marker | null>(null);
     const metresRef = useRef(0);
-    const plantRef = useRef<() => void>(() => {});
 
     const [status, setStatus] = useState<Status>('loading');
     const [metres, setMetres] = useState(0);
@@ -76,58 +77,6 @@ export function CourseMap3D({ course, color }: Props) {
         let cancelled = false;
         let map: MapLibreMap | null = null;
 
-        let planted: LngLat | null = null;
-
-        // Trees are only worth their cost seen from close by: they are planted around where the map looks, and
-        // again once it has moved on.
-        const plant = () => {
-            const source = map?.getSource<GeoJSONSource>('trees');
-
-            if (!map || !source || map.getZoom() < TREES_FROM_ZOOM) {
-                return;
-            }
-
-            const centre = map.getCenter().toArray();
-
-            if (planted && distance(planted, centre) < TREES.replantAfter) {
-                return;
-            }
-
-            const woods = map.querySourceFeatures('ign', { sourceLayer: 'ocs_vegetation_surf' }).flatMap((feature) => {
-                const conifers = feature.properties.symbo === 'ZONE_FORET_FERMEE_CONI';
-                const { geometry } = feature;
-                const outlines: number[][][][] =
-                    geometry.type === 'Polygon'
-                        ? [geometry.coordinates]
-                        : geometry.type === 'MultiPolygon'
-                          ? geometry.coordinates
-                          : [];
-
-                return outlines.map((outline) => ({ outline: outline as LngLat[][], conifers }));
-            });
-
-            planted = centre;
-            void source.setData({
-                type: 'FeatureCollection',
-                features: plantTrees(woods, {
-                    centre,
-                    radius: TREES.radius,
-                    course: line.points.map(([lon, lat]): LngLat => [lon, lat]),
-                    clearance: TREES.clearance,
-                }).map((tier) => ({
-                    type: 'Feature',
-                    properties: {
-                        base: tier.base * TREES.boost,
-                        height: tier.height * TREES.boost,
-                        color: tier.color,
-                    },
-                    geometry: { type: 'Polygon', coordinates: [tier.outline] },
-                })),
-            });
-        };
-
-        plantRef.current = plant;
-
         const mount = async () => {
             const [maplibre, worker] = await Promise.all([
                 import('maplibre-gl'),
@@ -141,6 +90,13 @@ export function CourseMap3D({ course, color }: Props) {
             // The bundler moves the worker away from the library, so it has to be told where it went...
             maplibre.setWorkerUrl(worker.default);
 
+            if (!surfaced) {
+                surfaced = true;
+                maplibre.addProtocol(SURFACE, loadSurface);
+            }
+
+            const light = window.matchMedia('(pointer: coarse)').matches;
+
             map = new maplibre.Map({
                 container: containerRef.current,
                 style: {
@@ -153,55 +109,18 @@ export function CourseMap3D({ course, color }: Props) {
                             maxzoom: 19,
                             attribution: 'Photo aérienne © IGN',
                         },
-                        ign: {
-                            type: 'vector',
-                            tiles: [IGN_TILES],
-                            maxzoom: 18,
-                            attribution: 'Bâtiments et bois © IGN',
-                        },
                         relief: {
                             type: 'raster-dem',
-                            tiles: [RELIEF_TILES],
+                            tiles: [`${SURFACE}://${light ? RELIEF_SIZE.light : RELIEF_SIZE.full}/{z}/{x}/{y}`],
                             tileSize: 256,
-                            maxzoom: 15,
+                            // Finer tiles would quadruple the download for detail the map's mesh cannot show.
+                            maxzoom: 16,
                             encoding: 'terrarium',
-                            attribution: 'Relief : Mapzen, AWS Terrain Tiles',
+                            attribution: 'Relief : modèle de surface © IGN',
                         },
                     },
-                    layers: [
-                        { id: 'ortho', type: 'raster', source: 'ortho' },
-                        // Drawn with nothing: it only keeps the outlines of the woods at hand, to plant trees in them.
-                        {
-                            id: 'woods',
-                            type: 'fill',
-                            source: 'ign',
-                            'source-layer': 'ocs_vegetation_surf',
-                            minzoom: TREES_FROM_ZOOM - 1,
-                            paint: { 'fill-opacity': 0 },
-                        },
-                        {
-                            id: 'buildings',
-                            type: 'fill-extrusion',
-                            source: 'ign',
-                            'source-layer': 'bati_surf',
-                            minzoom: 13,
-                            filter: ['all', ['!=', ['get', 'symbo'], 'CIMETIERE_SURF'], ['>', ['get', 'hauteur'], 0]],
-                            paint: {
-                                'fill-extrusion-color': [
-                                    'match',
-                                    ['get', 'symbo'],
-                                    'EGLISE_SURF',
-                                    '#d8c7a4',
-                                    ['HANGAR', 'HANGAR_COMMERCIAL', 'HANGAR_INDUSTRIEL'],
-                                    '#c3c4c6',
-                                    '#ece5d8',
-                                ],
-                                'fill-extrusion-height': ['*', ['get', 'hauteur'], HEIGHT_BOOST],
-                                'fill-extrusion-vertical-gradient': true,
-                            },
-                        },
-                    ],
-                    // A low afternoon sun from the south-west, so walls and the edges of woods have a lit and a shaded side.
+                    layers: [{ id: 'ortho', type: 'raster', source: 'ortho' }],
+                    // A low afternoon sun from the south-west, so the gates have a lit and a shaded side.
                     light: { anchor: 'map', color: '#fff1da', intensity: 0.5, position: [1.4, 225, 42] },
                     terrain: { source: 'relief', exaggeration: RELIEF_EXAGGERATION },
                     sky: {
@@ -279,20 +198,6 @@ export function CourseMap3D({ course, color }: Props) {
                     },
                 });
 
-                map.addSource('trees', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-                map.addLayer({
-                    id: 'trees',
-                    type: 'fill-extrusion',
-                    source: 'trees',
-                    minzoom: TREES_FROM_ZOOM,
-                    paint: {
-                        'fill-extrusion-color': ['get', 'color'],
-                        'fill-extrusion-base': ['get', 'base'],
-                        'fill-extrusion-height': ['get', 'height'],
-                    },
-                });
-                map.on('idle', plant);
-
                 for (const mark of kilometreMarks(line)) {
                     new maplibre.Marker({ element: label(String(mark.km), KM_MARK) })
                         .setLngLat(mark.position)
@@ -360,8 +265,6 @@ export function CourseMap3D({ course, color }: Props) {
             bearing = turnTowards(bearing, headingAt(line, target), FLIGHT.turnRate);
             map.jumpTo({ center: aheadOf(line, target), bearing, pitch: FLIGHT.pitch, zoom: FLIGHT.zoom });
             moveCursor(target);
-            // The map never rests during a flight, so the trees are planted from here as it goes.
-            plantRef.current();
             frame = requestAnimationFrame(advance);
         };
 
@@ -567,12 +470,57 @@ function boundsOf(line: CourseLine): [LngLat, LngLat] {
     ];
 }
 
-function distance(from: LngLat, to: LngLat) {
-    return measure([
-        [...from, 0],
-        [...to, 0],
-    ]).total;
-}
+let surfaced = false;
+
+/**
+ * Fetches a tile of IGN's surface model and hands it to the map as relief. Where IGN has nothing, or doesn't
+ * answer, the tile comes from the open relief of the bare ground instead: flatter, but never a hole.
+ */
+const loadSurface: AddProtocolAction = async ({ url }, abort) => {
+    const [size, zoom, column, row] = url.slice(`${SURFACE}://`.length).split('/').map(Number);
+
+    try {
+        const answer = await fetch(surfaceUrl(zoom, column, row, size), { signal: abort.signal });
+        const pixels = answer.ok ? terrarium(new Float32Array(await answer.arrayBuffer())) : null;
+
+        if (pixels) {
+            const image = new ImageData(size, size);
+
+            image.data.set(pixels);
+
+            return { data: await createImageBitmap(image, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) };
+        }
+    } catch (error) {
+        if (abort.signal.aborted) {
+            throw error;
+        }
+    }
+
+    // Past zoom 15 the open relief has no tile of its own: this one is cut out of the tile that contains it,
+    // without smoothing, which would scramble heights that are spread over three colours.
+    const above = Math.max(0, zoom - 15);
+    const [parentColumn, parentRow, share] = [column >> above, row >> above, 256 / 2 ** above];
+    const ground = await fetch(`${GROUND_TILES}/${zoom - above}/${parentColumn}/${parentRow}.png`, {
+        signal: abort.signal,
+    });
+
+    return {
+        data: await createImageBitmap(
+            await ground.blob(),
+            (column - (parentColumn << above)) * share,
+            (row - (parentRow << above)) * share,
+            share,
+            share,
+            {
+                premultiplyAlpha: 'none',
+                colorSpaceConversion: 'none',
+                resizeWidth: 256,
+                resizeHeight: 256,
+                resizeQuality: 'pixelated',
+            },
+        ),
+    };
+};
 
 function aheadOf(line: CourseLine, metres: number) {
     return positionAt(line, Math.min(line.total, metres + FLIGHT.leadMetres)).position;
