@@ -54,20 +54,22 @@ export function RaceTile({ race }: { race: RaceSummary }) {
         <Link
             href={`/courses/${race.slug}`}
             style={{ '--race': race.color, '--on-race': readableOn(race.color) } as CSSProperties}
-            className="flex h-full flex-col items-start gap-2 bg-(--race) p-2.5 text-(--on-race) transition-transform hover:-translate-y-0.5"
+            className="flex h-full items-center gap-2.5 bg-(--race) p-2 text-(--on-race) transition-transform hover:-translate-y-0.5 sm:flex-col sm:items-start sm:gap-2 sm:p-2.5"
         >
             {race.logo_url && (
                 <img
                     src={race.logo_url}
                     alt=""
                     loading="lazy"
-                    className="h-14 w-11 -rotate-3 bg-white object-contain p-0.5"
+                    className="h-11 w-9 shrink-0 -rotate-3 bg-white object-contain p-0.5 sm:h-14 sm:w-11"
                 />
             )}
-            <span className="display text-xl sm:text-2xl">{race.name}</span>
-            {race.distance_km !== null && (
-                <span className="eyebrow text-xs">{formatDistance(race.distance_km)} km</span>
-            )}
+            <span className="flex flex-col gap-0.5 sm:gap-2">
+                <span className="display text-xl sm:text-2xl">{race.name}</span>
+                {race.distance_km !== null && (
+                    <span className="eyebrow text-xs">{formatDistance(race.distance_km)} km</span>
+                )}
+            </span>
         </Link>
     );
 }

@@ -100,32 +100,37 @@ function Opening({ course }: { course: RunnerCourse | null }) {
                     : 'mx-auto grid max-w-7xl items-center gap-12 px-5 pt-12 pb-16 lg:grid-cols-[1.25fr_1fr] lg:px-8 lg:pt-20 lg:pb-24'
             }
         >
-            <div className={`flex flex-col items-start ${immersive ? 'gap-5 lg:gap-6' : 'gap-7'}`}>
-                <p className={`eyebrow ${immersive ? 'bg-ink px-3 py-1.5 text-paper' : 'text-brand-bright'}`}>
+            <div className={`flex flex-col items-start ${immersive ? 'gap-3.5 sm:gap-5 lg:gap-6' : 'gap-7'}`}>
+                <p
+                    className={`eyebrow ${immersive ? 'bg-ink px-3 py-1.5 text-xs text-paper sm:text-[0.95rem]' : 'text-brand-bright'}`}
+                >
                     {site.edition}ᵉ édition · {formatEventDate(site.event_date)} · {site.event_place}
                 </p>
                 <h1
-                    className={`display ${immersive ? 'text-6xl drop-shadow-[0_2px_14px_rgba(13,13,15,0.55)] sm:text-8xl xl:text-9xl' : 'text-7xl sm:text-8xl lg:text-9xl'}`}
+                    className={`display ${immersive ? 'text-5xl drop-shadow-[0_2px_14px_rgba(13,13,15,0.55)] sm:text-8xl xl:text-9xl' : 'text-7xl sm:text-8xl lg:text-9xl'}`}
                 >
                     Solidaire.
                     <br />
                     Sportif.
                     <br />
-                    <span className="band mt-5 bg-paper text-brand">Festif.</span>
+                    <span className={`band bg-paper text-brand ${immersive ? 'mt-3 sm:mt-5' : 'mt-5'}`}>Festif.</span>
                 </h1>
-                <p className={`max-w-xl ${immersive ? 'text-lg text-paper sm:text-xl' : 'text-xl text-paper-dim'}`}>
+                <p className={`max-w-xl ${immersive ? 'text-base text-paper sm:text-xl' : 'text-xl text-paper-dim'}`}>
                     La Perdrilaise revient à Pipriac : des courses pour tous, des enfants aux traileurs, et une journée
                     de fête au profit de causes solidaires.
                 </p>
                 <div className="flex flex-wrap gap-3 sm:gap-4">
-                    <ButtonLink href={site.registration_url} className={immersive ? 'px-5 sm:px-6' : ''}>
+                    <ButtonLink
+                        href={site.registration_url}
+                        className={immersive ? 'min-h-11 px-4 py-2 text-lg sm:min-h-12 sm:px-6 sm:py-3 sm:text-xl' : ''}
+                    >
                         S’inscrire
                         <ArrowRightIcon />
                     </ButtonLink>
                     <ButtonLink
                         href="/programme/samedi"
                         variant={immersive ? 'light' : 'outline'}
-                        className={immersive ? 'px-5 sm:px-6' : ''}
+                        className={immersive ? 'min-h-11 px-4 py-2 text-lg sm:min-h-12 sm:px-6 sm:py-3 sm:text-xl' : ''}
                     >
                         Voir le programme
                     </ButtonLink>
@@ -166,10 +171,10 @@ function Races({ races }: { races: RaceSummary[] }) {
 
     if (immersive) {
         return (
-            <section className="bg-paper p-5 text-ink shadow-2xl sm:p-7 lg:max-w-xl">
-                <h2 className="band bg-ink text-4xl text-paper sm:text-5xl">Les courses</h2>
-                <p className="mt-5 text-lg">{intro}</p>
-                <ul className="mt-5 grid grid-cols-3 gap-2">
+            <section className="bg-paper p-4 text-ink shadow-2xl sm:p-7 lg:max-w-xl">
+                <h2 className="band bg-ink text-3xl text-paper sm:text-5xl">Les courses</h2>
+                <p className="mt-3 text-base sm:mt-5 sm:text-lg">{intro}</p>
+                <ul className="mt-3 grid grid-cols-2 gap-2 sm:mt-5 sm:grid-cols-3">
                     {races.map((race) => (
                         <li key={race.slug}>
                             <RaceTile race={race} />
@@ -310,11 +315,11 @@ function TeaserCard({ href, eyebrow, title, text, className }: TeaserProps) {
     return (
         <Link
             href={href}
-            className={`group flex flex-col text-white ${immersive ? 'gap-2 p-5 sm:p-6' : 'gap-3 p-8'} ${className}`}
+            className={`group flex flex-col text-white ${immersive ? 'gap-1.5 p-4 sm:gap-2 sm:p-6' : 'gap-3 p-8'} ${className}`}
         >
             <p className="eyebrow">{eyebrow}</p>
-            <h3 className={`display ${immersive ? 'text-3xl sm:text-4xl' : 'text-5xl'}`}>{title}</h3>
-            <p className={immersive ? 'text-base' : 'max-w-lg text-lg'}>{text}</p>
+            <h3 className={`display ${immersive ? 'text-2xl sm:text-4xl' : 'text-5xl'}`}>{title}</h3>
+            <p className={immersive ? 'text-sm sm:text-base' : 'max-w-lg text-lg'}>{text}</p>
             <span className="eyebrow mt-2 inline-flex items-center gap-2">
                 En savoir plus
                 <ArrowRightIcon className="transition-transform group-hover:translate-x-1" />
