@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vite-plus/test';
 
-import { surfaceUrl, terrarium } from './surface';
+import { layCourse, projected, surfaceUrl, terrarium, tileGround } from './surface';
+import type { Projected } from './surface';
 
 /** The height a terrarium pixel stands for, as the map decodes it. */
 function decoded(pixels: Uint8ClampedArray, index: number) {
@@ -55,5 +56,94 @@ describe('terrarium', () => {
 
     test('says so when a tile has no height at all', () => {
         expect(terrarium(new Float32Array([-9999, -9999]))).toBeNull();
+    });
+});
+
+describe('layCourse', () => {
+    const size = 64;
+    // A square of ground 128 m a side, two metres a point, flat at 50 m, with a hedge 15 m tall across the middle.
+    const ground = { west: 1000, north: 2128, side: 128 };
+    const hedged = () => {
+        const heights = new Float32Array(size * size).fill(50);
+
+        for (let row = 28; row < 36; row++) {
+            heights.fill(65, row * size, (row + 1) * size);
+        }
+
+        return heights;
+    };
+    const at = (heights: Float32Array, column: number, row: number) => heights[row * size + column];
+    // A road running north to south through the hedge, down the middle of the square.
+    const road: Projected[] = [
+        [1064, 2200],
+        [1064, 1900],
+    ];
+
+    test('opens the hedge where the course goes through, down to the ground', () => {
+        const heights = hedged();
+
+        layCourse(heights, size, ground, road, 1);
+
+        for (let row = 28; row < 36; row++) {
+            expect(at(heights, 32, row)).toBeCloseTo(50, 3);
+            expect(at(heights, 31, row)).toBeCloseTo(50, 3);
+        }
+    });
+
+    test('leaves the hedge standing away from the course', () => {
+        const heights = hedged();
+
+        layCourse(heights, size, ground, road, 1);
+
+        expect(at(heights, 10, 31)).toBe(65);
+        expect(at(heights, 55, 31)).toBe(65);
+    });
+
+    test('eases the cut back up to the hedge instead of leaving a wall', () => {
+        const heights = hedged();
+
+        layCourse(heights, size, ground, road, 1);
+
+        const edge = at(heights, 36, 31);
+
+        expect(edge).toBeGreaterThan(50);
+        expect(edge).toBeLessThan(65);
+    });
+
+    test('changes nothing in a tile the course does not cross', () => {
+        const heights = hedged();
+
+        layCourse(
+            heights,
+            size,
+            ground,
+            [
+                [5000, 2200],
+                [5000, 1900],
+            ],
+            1,
+        );
+
+        expect(heights).toEqual(hedged());
+    });
+
+    test('changes nothing from so far up that the cut is thinner than a point', () => {
+        const heights = hedged();
+
+        layCourse(heights, size, { west: 0, north: 4096, side: 4096 }, road, 1);
+
+        expect(heights).toEqual(hedged());
+    });
+});
+
+describe('projected and tileGround', () => {
+    test('agree on where Pipriac is', () => {
+        const [x, y] = projected(-1.9455, 47.8097);
+        const { west, north, side } = tileGround(16, 32413, 22832);
+
+        expect(x).toBeGreaterThan(west);
+        expect(x).toBeLessThan(west + side);
+        expect(y).toBeLessThan(north);
+        expect(y).toBeGreaterThan(north - side);
     });
 });

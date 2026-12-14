@@ -22,7 +22,7 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 - [x] `laravel course:import <race> <file.gpx>` to attach a course from the command line
 - [x] Real 5 km and 10 km GPX imported locally (2026-12-14) and checked against Garmin: 5.135 km vs 5.13, 9.996 km vs 10.01; climb +31 m vs +26 and +47.6 m vs +49. They live in the local database only: import them again on each environment
 - [x] Course map given real volume (2026-12-14): buildings extruded at their height and woods planted with individual trees, both from IGN's `PLAN.IGN` vector tiles (checked over Pipriac: 1,343 buildings with a height in one tile); 3D gates at start and finish, a track that keeps a road's width, a lower fly-through behind the runner
-- [x] Course map on the real surface (2026-12-14, on request): relief now comes from IGN's surface model (`ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS`, raw heights decoded in `lib/surface.ts`), which replaces the extruded buildings and the planted trees; bare-ground tiles as fallback; fly-through raised so the surface reads well
+- [x] Course map on the real surface (2026-12-14, on request): relief now comes from IGN's surface model (`ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS`, raw heights decoded in `lib/surface.ts`), which replaces the extruded buildings and the planted trees; bare-ground tiles as fallback; fly-through raised so the surface reads well; the relief is cut down to the ground along the course (`layCourse`), so the line lies on the road instead of climbing the hedges
 
 ## Step 4 — Admin
 

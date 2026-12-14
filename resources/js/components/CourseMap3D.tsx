@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { bearingBetween, gate, kilometreMarks, measure, positionAt, turnTowards } from '../lib/course';
 import type { CourseLine, LngLat } from '../lib/course';
-import { surfaceUrl, terrarium } from '../lib/surface';
+import { layCourse, projected, surfaceUrl, terrarium, tileGround } from '../lib/surface';
+import type { Projected } from '../lib/surface';
 import type { Course } from '../types';
 
 interface Props {
@@ -96,6 +97,11 @@ export function CourseMap3D({ course, color }: Props) {
             }
 
             const light = window.matchMedia('(pointer: coarse)').matches;
+
+            laid = {
+                course: line.points.map(([lon, lat]) => projected(lon, lat)),
+                stretch: 1 / Math.cos((line.points[0][1] * Math.PI) / 180),
+            };
 
             map = new maplibre.Map({
                 container: containerRef.current,
@@ -471,6 +477,8 @@ function boundsOf(line: CourseLine): [LngLat, LngLat] {
 }
 
 let surfaced = false;
+/** The course the relief is cut down to the ground along, for the map on the page. */
+let laid: { course: Projected[]; stretch: number } = { course: [], stretch: 1 };
 
 /**
  * Fetches a tile of IGN's surface model and hands it to the map as relief. Where IGN has nothing, or doesn't
@@ -481,7 +489,13 @@ const loadSurface: AddProtocolAction = async ({ url }, abort) => {
 
     try {
         const answer = await fetch(surfaceUrl(zoom, column, row, size), { signal: abort.signal });
-        const pixels = answer.ok ? terrarium(new Float32Array(await answer.arrayBuffer())) : null;
+        const heights = answer.ok ? new Float32Array(await answer.arrayBuffer()) : null;
+
+        if (heights) {
+            layCourse(heights, size, tileGround(zoom, column, row), laid.course, laid.stretch);
+        }
+
+        const pixels = heights ? terrarium(heights) : null;
 
         if (pixels) {
             const image = new ImageData(size, size);
