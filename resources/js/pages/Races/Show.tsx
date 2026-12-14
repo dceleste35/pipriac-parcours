@@ -2,6 +2,7 @@ import { Head, usePage } from '@inertiajs/react';
 import type { CSSProperties } from 'react';
 
 import { ButtonLink } from '../../components/ButtonLink';
+import { CourseMap3D } from '../../components/CourseMap3D';
 import { ArrowRightIcon } from '../../components/icons';
 import { LogoCard } from '../../components/LogoCard';
 import { Prose } from '../../components/Prose';
@@ -81,6 +82,17 @@ export default function Show({ race, others }: Props) {
                     </ButtonLink>
                 </aside>
             </section>
+
+            {race.course && (
+                <section className="mx-auto max-w-7xl px-5 pb-16 lg:px-8">
+                    <h2 className="band bg-paper text-4xl text-ink sm:text-5xl">Le parcours en 3D</h2>
+                    <p className="mt-6 mb-6 max-w-2xl text-lg text-paper-dim">
+                        Survolez le parcours, ou faites glisser le profil d’altitude pour vous déplacer le long du
+                        tracé.
+                    </p>
+                    <CourseMap3D course={race.course} color={race.color} />
+                </section>
+            )}
 
             {others.length > 0 && (
                 <>

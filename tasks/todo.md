@@ -18,7 +18,8 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 ## Step 3 — 3D course view
 
 - [x] GPX reading in Rust: distance, elevation gain and loss, simplified track (`src/support/course.rs`)
-- [ ] `CourseMap3D` with MapLibre GL JS: aerial imagery on terrain, track, km markers, profile, fly-through
+- [x] `CourseMap3D` with MapLibre GL JS: aerial imagery on terrain, track, km markers, profile, fly-through
+- [x] `laravel course:import <race> <file.gpx>` to attach a course from the command line
 - [ ] Wire the real 5 km and 10 km GPX once provided
 
 ## Step 4 — Admin

@@ -1,3 +1,4 @@
+mod import_course;
 mod inspire;
 
 use laravel::schedule::{self, Schedule};
