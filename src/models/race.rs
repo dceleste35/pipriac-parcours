@@ -5,6 +5,9 @@ use serde::Serialize;
 
 use crate::support::{Course, Day, media};
 
+/// Enough points for the runner view to follow the bends of a course without carrying its whole track.
+const OUTLINE_POINTS: usize = 64;
+
 #[model(route_key = "slug")]
 pub struct Race {
     pub id: u64,
@@ -48,6 +51,14 @@ impl Race {
         })
     }
 
+    pub fn label(&self) -> RaceLabel {
+        RaceLabel {
+            slug: self.slug.clone(),
+            name: self.name.clone(),
+            color: self.color.clone(),
+        }
+    }
+
     pub async fn summaries(races: &[Race]) -> laravel::Result<Vec<RaceSummary>> {
         let mut summaries = Vec::with_capacity(races.len());
 
@@ -56,6 +67,20 @@ impl Race {
         }
 
         Ok(summaries)
+    }
+
+    /// The course the home page's runner view follows: the longest one, which has the most shape to offer.
+    pub fn runner_course(races: &[Race]) -> Option<RunnerCourse> {
+        races
+            .iter()
+            .filter_map(|race| {
+                let course = race.course.as_ref()?;
+                let outline = course.outline(OUTLINE_POINTS);
+
+                (!outline.is_empty()).then(|| (course.distance_km, race.label(), outline))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, race, outline)| RunnerCourse { race, outline })
     }
 
     pub async fn detail(&self) -> laravel::Result<RaceDetail> {
@@ -68,6 +93,14 @@ impl Race {
             course: self.course.clone(),
         })
     }
+}
+
+/// A race named in passing, in its colour.
+#[derive(Debug, Serialize)]
+pub struct RaceLabel {
+    pub slug: String,
+    pub name: String,
+    pub color: String,
 }
 
 /// What a race card needs.
@@ -95,6 +128,13 @@ pub struct RaceDetail {
     pub registration_url: Option<String>,
     pub gpx_url: Option<String>,
     pub course: Option<Course>,
+}
+
+/// What the home page's runner view needs: whose course it is and its outline (see `Course::outline`).
+#[derive(Debug, Serialize)]
+pub struct RunnerCourse {
+    pub race: RaceLabel,
+    pub outline: Vec<[f64; 3]>,
 }
 
 #[factory(Race)]

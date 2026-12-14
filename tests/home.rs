@@ -1,4 +1,5 @@
 use app::models::{Partner, Race};
+use app::support::Course;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -15,6 +16,40 @@ async fn the_home_page_lists_the_races_in_display_order(app: Application) -> lar
         .has_count("races", 2)
         .equals("races.0.name", "Color Run")
         .equals("races.1.name", "Trail");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_home_page_carries_the_outline_of_the_longest_course(app: Application) -> laravel::Result<()> {
+    let short = Course::from_gpx(include_str!("fixtures/short-loop.gpx")).expect("the fixture is valid GPX");
+    let long = Course {
+        distance_km: short.distance_km * 2.0,
+        ..short.clone()
+    };
+
+    create!(Race::factory() { slug: "color-run", course: (short) }).await?;
+    create!(Race::factory() { slug: "10-km", name: "10 km", color: "#fd6204", course: (long) }).await?;
+    create!(Race::factory() { name: "Kids Run" }).await?;
+
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals(
+            "runner_course.race",
+            json!({ "slug": "10-km", "name": "10 km", "color": "#fd6204" }),
+        )
+        .has_count("runner_course.outline", 64)
+        .equals("runner_course.outline.0", json!([0.0, 0.0, 0.0]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_home_page_has_no_course_to_follow_until_a_race_has_one(app: Application) -> laravel::Result<()> {
+    create!(Race::factory() { name: "Trail" }).await?;
+
+    app.get("/").await.assert_inertia().equals("runner_course", json!(null));
 
     Ok(())
 }

@@ -2,7 +2,7 @@ use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::Race;
+use crate::models::{Race, RaceLabel};
 use crate::support::Day;
 
 #[model]
@@ -32,11 +32,7 @@ impl ProgramItem {
             starts_at: self.starts_at.clone(),
             title: self.title.clone(),
             description: self.description.clone(),
-            race: self.race.as_ref().map(|race| ProgramRace {
-                slug: race.slug.clone(),
-                name: race.name.clone(),
-                color: race.color.clone(),
-            }),
+            race: self.race.as_ref().map(Race::label),
         }
     }
 }
@@ -48,14 +44,7 @@ pub struct ProgramEntry {
     pub starts_at: String,
     pub title: String,
     pub description: Option<String>,
-    pub race: Option<ProgramRace>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ProgramRace {
-    pub slug: String,
-    pub name: String,
-    pub color: String,
+    pub race: Option<RaceLabel>,
 }
 
 #[factory(ProgramItem)]

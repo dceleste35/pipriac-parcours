@@ -13,6 +13,7 @@ pub async fn show() -> laravel::Result<Page> {
         "Home",
         props! {
             races => Race::summaries(&races).await?,
+            runner_course => Race::runner_course(&races),
             partners => Partner::summaries(&partners).await?,
         },
     ))

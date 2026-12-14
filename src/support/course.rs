@@ -51,6 +51,51 @@ impl Course {
                 .collect(),
         })
     }
+
+    /// The shape of the course as `samples` points at even distances: metres east of the start, north of it
+    /// and above the lowest point. Empty when the track covers no distance.
+    pub fn outline(&self, samples: usize) -> Vec<[f64; 3]> {
+        let points: Vec<Point> = self
+            .track
+            .iter()
+            .map(|&[lon, lat, ele]| Point { lat, lon, ele })
+            .collect();
+
+        let mut travelled = vec![0.0];
+        for pair in points.windows(2) {
+            travelled.push(travelled[travelled.len() - 1] + pair[0].distance_to(pair[1]));
+        }
+
+        let total = travelled[travelled.len() - 1];
+
+        if samples < 2 || total == 0.0 {
+            return Vec::new();
+        }
+
+        let lowest = points.iter().map(|point| point.ele).fold(f64::INFINITY, f64::min);
+        let mut next = 1;
+
+        (0..samples)
+            .map(|sample| {
+                let target = total * sample as f64 / (samples - 1) as f64;
+
+                while next < points.len() - 1 && travelled[next] < target {
+                    next += 1;
+                }
+
+                let span = travelled[next] - travelled[next - 1];
+                let ratio = if span == 0.0 {
+                    0.0
+                } else {
+                    (target - travelled[next - 1]) / span
+                };
+                let here = points[next - 1].towards(points[next], ratio);
+                let (east, north) = here.metres_from(points[0]);
+
+                [round(east, 1), round(north, 1), round(here.ele - lowest, 1)]
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -68,6 +113,22 @@ impl Point {
         let a = half_lat.sin().powi(2) + lat_a.cos() * lat_b.cos() * half_lon.sin().powi(2);
 
         2.0 * EARTH_RADIUS_M * a.sqrt().asin()
+    }
+
+    /// Metres east and north of `origin` on a flat map, which holds over the few kilometres of a course.
+    fn metres_from(self, origin: Point) -> (f64, f64) {
+        (
+            (self.lon - origin.lon).to_radians() * origin.lat.to_radians().cos() * EARTH_RADIUS_M,
+            (self.lat - origin.lat).to_radians() * EARTH_RADIUS_M,
+        )
+    }
+
+    fn towards(self, other: Point, ratio: f64) -> Point {
+        Point {
+            lat: self.lat + (other.lat - self.lat) * ratio,
+            lon: self.lon + (other.lon - self.lon) * ratio,
+            ele: self.ele + (other.ele - self.ele) * ratio,
+        }
     }
 }
 
@@ -145,16 +206,7 @@ fn climb(points: &[Point]) -> (f64, f64) {
 
 /// Douglas-Peucker: keeps the points that shape the course and drops those within tolerance of a straight line.
 fn simplify(points: &[Point]) -> Vec<Point> {
-    let origin_lat = points[0].lat.to_radians();
-    let flat: Vec<(f64, f64)> = points
-        .iter()
-        .map(|point| {
-            (
-                point.lon.to_radians() * origin_lat.cos() * EARTH_RADIUS_M,
-                point.lat.to_radians() * EARTH_RADIUS_M,
-            )
-        })
-        .collect();
+    let flat: Vec<(f64, f64)> = points.iter().map(|point| point.metres_from(points[0])).collect();
 
     let mut keep = vec![false; points.len()];
     keep[0] = true;
@@ -262,6 +314,37 @@ mod tests {
             vec![42.0, 42.0, 42.0]
         );
         assert_eq!(course.elevation_gain_m, 0.0);
+    }
+
+    #[test]
+    fn it_outlines_the_course_at_even_distances_from_the_start() {
+        let course = Course::from_gpx(&gpx(r#"<trkpt lat="47.800" lon="-1.950"><ele>50</ele></trkpt>
+               <trkpt lat="47.802" lon="-1.950"><ele>58</ele></trkpt>
+               <trkpt lat="47.802" lon="-1.947"><ele>54</ele></trkpt>"#))
+        .unwrap();
+
+        let outline = course.outline(3);
+        let close = |point: [f64; 3], expected: [f64; 3]| point.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.3);
+
+        assert_eq!(outline.len(), 3);
+        assert_eq!(outline[0], [0.0, 0.0, 0.0]);
+        // Halfway is just past the corner: 222 m north of the start, at the top of the climb.
+        assert!(close(outline[1], [0.8, 222.4, 8.0]), "got {:?}", outline[1]);
+        assert!(close(outline[2], [224.1, 222.4, 4.0]), "got {:?}", outline[2]);
+    }
+
+    #[test]
+    fn it_has_no_outline_when_the_track_goes_nowhere() {
+        let course = Course {
+            distance_km: 0.0,
+            elevation_gain_m: 0.0,
+            elevation_loss_m: 0.0,
+            min_elevation_m: 50.0,
+            max_elevation_m: 50.0,
+            track: vec![[-1.95, 47.8, 50.0], [-1.95, 47.8, 50.0]],
+        };
+
+        assert!(course.outline(64).is_empty());
     }
 
     #[test]
