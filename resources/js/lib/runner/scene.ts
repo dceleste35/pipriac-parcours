@@ -44,7 +44,6 @@ export interface RunnerSceneOptions {
     detail: 'full' | 'light';
     /** The races whose flags line the path at the `flags` stop. */
     flags: RaceFlag[];
-    labels: { start: string; finish: string; loop: string };
 }
 
 export interface RunnerScene {
@@ -78,7 +77,6 @@ export async function createRunnerScene({
     props,
     flags,
     detail,
-    labels,
 }: RunnerSceneOptions): Promise<RunnerScene> {
     // Arches and flags are printed in the site's display face and with logos: worth a short wait, not a long one.
     const [logo, emblems] = await Promise.all([
@@ -160,11 +158,8 @@ export async function createRunnerScene({
     }
 
     const arches = path.loop
-        ? [buildArch(path, path.start, labels.loop, true, logo)]
-        : [
-              buildArch(path, path.start, labels.start, false, logo),
-              buildArch(path, path.finish, labels.finish, true, logo),
-          ];
+        ? [buildArch(path, path.start, true, logo)]
+        : [buildArch(path, path.start, false, logo), buildArch(path, path.finish, true, logo)];
     const [ridges, mist] = [buildRidges(ground), buildMist(path, ground)];
     const forest = buildFirs(path, ground, clearings, level);
 

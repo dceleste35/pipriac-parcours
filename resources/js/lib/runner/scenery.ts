@@ -586,15 +586,9 @@ export interface Arch {
 
 /**
  * An inflatable arch across the path at `distance`, as at a real start line: guyed and weighted, a timing mat
- * under it, barriers leading up to it, and its name on its feet.
+ * under it and barriers leading up to it.
  */
-export function buildArch(
-    path: RunnerPath,
-    distance: number,
-    label: string,
-    lit: boolean,
-    logo: HTMLImageElement | null,
-): Arch {
+export function buildArch(path: RunnerPath, distance: number, lit: boolean, logo: HTMLImageElement | null): Arch {
     const [radius, tube, leg] = [3.7, 0.55, 1.7];
     const spine: Vector3[] = [new Vector3(radius, 0, 0), new Vector3(radius, leg * 0.5, 0)];
 
@@ -606,7 +600,7 @@ export function buildArch(
 
     spine.push(new Vector3(-radius, leg * 0.5, 0), new Vector3(-radius, 0, 0));
 
-    const skin = archSkin(logo, label);
+    const skin = archSkin(logo);
     const body = new Mesh(
         new TubeGeometry(new CatmullRomCurve3(spine, false, 'catmullrom', 0.15), 72, tube, 16),
         new MeshLambertMaterial({ map: skin, bumpMap: skin, bumpScale: 1.5 }),
@@ -1272,7 +1266,7 @@ function roundedMaterial() {
 }
 
 /** The skin of an inflatable arch: the event's red, sewn in panels, its name and its logo printed along it. */
-function archSkin(logo: HTMLImageElement | null, label: string) {
+function archSkin(logo: HTMLImageElement | null) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
 
@@ -1294,17 +1288,11 @@ function archSkin(logo: HTMLImageElement | null, label: string) {
         context.textAlign = 'center';
         context.textBaseline = 'middle';
 
-        // The event's name up both sides, and which line this is on each foot.
-        for (const side of [0, 1]) {
-            context.font = '800 112px "Barlow Condensed", "Arial Narrow", sans-serif';
-            context.fillText('LA PERDRILAISE', canvas.width * (side === 0 ? 0.275 : 0.725), canvas.height * 0.51);
-            context.font = '800 64px "Barlow Condensed", "Arial Narrow", sans-serif';
-            context.fillText(
-                label.toUpperCase(),
-                canvas.width * (side === 0 ? 0.072 : 0.928),
-                canvas.height * 0.51,
-                canvas.width * 0.11,
-            );
+        // The event's name up both sides.
+        context.font = '800 112px "Barlow Condensed", "Arial Narrow", sans-serif';
+
+        for (const along of [0.275, 0.725]) {
+            context.fillText('LA PERDRILAISE', canvas.width * along, canvas.height * 0.51);
         }
 
         if (logo) {

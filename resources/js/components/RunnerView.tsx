@@ -267,7 +267,6 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
                     outline: course?.outline ?? null,
                     props: props.split(',').map((prop) => (prop === '' ? null : (prop as StageProp))),
                     flags: JSON.parse(flown) as RaceFlag[],
-                    labels: { start: 'Départ', finish: 'Arrivée', loop: 'Départ · Arrivée' },
                 }),
             )
             .then((created) => {
