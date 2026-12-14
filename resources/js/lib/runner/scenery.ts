@@ -4,6 +4,7 @@ import {
     Sprite,
     SpriteMaterial,
     BoxGeometry,
+    RepeatWrapping,
     BufferAttribute,
     BufferGeometry,
     CanvasTexture,
@@ -39,7 +40,7 @@ export const PALETTE = {
     brandBright: '#ff5a4d',
     paper: '#f6f3ee',
     ink: '#0d0d0f',
-    grass: ['#3d5236', '#46603c', '#374a31'],
+    grass: ['#4a6340', '#46603c', '#374a31'],
     plain: '#3a4e35',
     track: ['#a08c72', '#94816a'],
     trunk: '#241c17',
@@ -49,14 +50,25 @@ export const PALETTE = {
     bulb: '#ffcf87',
 };
 
-const TRACK_HALF_WIDTH = 1.7;
+const SOIL = {
+    moss: new Color('#63803f'),
+    litter: new Color('#5b4a36'),
+    earth: new Color('#5a4c3a'),
+    plain: new Color(PALETTE.plain),
+};
+
+const TRACK_HALF_WIDTH = 2.2;
 /** The ground is level with the path this far from it, rolls freely past the second distance. */
 const LEVEL = { until: 7.5, free: 34 };
 /** The modelled ground sinks into the plain between these distances from the path. */
 const EDGE = { from: 85, to: 115 };
 const HILL_HEIGHT = 3.5;
 const PLAIN_DEPTH = 5;
-const GROUND_CELL = 4;
+const GROUND_CELL = 3;
+/** Metres of ground one tile of the soil texture covers, and metres of path one tile of gravel. */
+const SOIL_TILE = 5;
+const TRACK_TILE = 9;
+const TUFT_CELL = 0.7;
 const TREE_CELL = 5;
 /** No tree closer to the path than this, so props and the runner have room. */
 const TREE_CLEARANCE = 6.2;
@@ -77,7 +89,7 @@ export interface Ground {
     reach: number;
 }
 
-export function buildGround(path: RunnerPath, material: Material): Ground {
+export function buildGround(path: RunnerPath): Ground {
     const find = pathFinder(path);
     const xs = path.points.map((point) => point[0]);
     const zs = path.points.map((point) => point[2]);
@@ -95,64 +107,66 @@ export function buildGround(path: RunnerPath, material: Material): Ground {
     const [minX, minZ] = [Math.min(...xs) - EDGE.to - GROUND_CELL, Math.min(...zs) - EDGE.to - GROUND_CELL];
     const columns = Math.ceil((Math.max(...xs) + EDGE.to - minX) / GROUND_CELL) + 1;
     const rows = Math.ceil((Math.max(...zs) + EDGE.to - minZ) / GROUND_CELL) + 1;
-    const corners: { position: Vec3; gap: number }[] = [];
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const uvs: number[] = [];
+    const gaps: number[] = [];
+    const tone = new Color();
 
     for (let row = 0; row <= rows; row++) {
         for (let column = 0; column <= columns; column++) {
             const [gridX, gridZ] = [minX + column * GROUND_CELL, minZ + row * GROUND_CELL];
             const loose = find(gridX, gridZ).gap > LEVEL.until + GROUND_CELL;
-            // Away from the path the grid is shaken, so the facets don't line up like tiles.
-            const x = gridX + (loose ? (noise(gridX, gridZ) - 0.5) * GROUND_CELL * 0.7 : 0);
-            const z = gridZ + (loose ? (noise(gridZ, gridX) - 0.5) * GROUND_CELL * 0.7 : 0);
+            // Away from the path the grid is shaken, so the ground doesn't show its squares.
+            const x = gridX + (loose ? (noise(gridX, gridZ) - 0.5) * GROUND_CELL * 0.6 : 0);
+            const z = gridZ + (loose ? (noise(gridZ, gridX) - 0.5) * GROUND_CELL * 0.6 : 0);
             const side = find(x, z);
+            // Small bumps everywhere but on the path, so light catches the ground unevenly.
+            const bumps = ease((side.gap - 2.5) / 4) * (drift(x / 3.1, z / 3.1) - 0.5) * 0.5;
 
-            corners.push({ position: [x, heightFor(x, z, side), z], gap: side.gap });
+            soil(tone, x, z, side.gap);
+            positions.push(x, heightFor(x, z, side) + bumps, z);
+            colors.push(tone.r, tone.g, tone.b);
+            uvs.push(x / SOIL_TILE, z / SOIL_TILE);
+            gaps.push(side.gap);
         }
     }
 
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const grass = PALETTE.grass.map((tone) => new Color(tone));
-    const faded = new Color(PALETTE.plain);
-
-    const face = (a: number, b: number, c: number) => {
-        const [first, second, third] = [corners[a], corners[b], corners[c]];
-        const gap = Math.min(first.gap, second.gap, third.gap);
-
-        if (gap > EDGE.to) {
-            return;
-        }
-
-        const [x, , z] = first.position;
-        const tone = grass[Math.floor(noise(x + second.position[0], z + third.position[2]) * grass.length)]
-            .clone()
-            .lerp(faded, ease((gap - EDGE.from) / (EDGE.to - EDGE.from)));
-
-        for (const corner of [first, second, third]) {
-            positions.push(...corner.position);
-            colors.push(tone.r, tone.g, tone.b);
-        }
-    };
+    const faces: number[] = [];
 
     for (let row = 0; row < rows; row++) {
         for (let column = 0; column < columns; column++) {
             const corner = row * (columns + 1) + column;
             const [right, below, across] = [corner + 1, corner + columns + 1, corner + columns + 2];
 
+            if (Math.min(gaps[corner], gaps[right], gaps[below], gaps[across]) > EDGE.to) {
+                continue;
+            }
+
             if ((row + column) % 2 === 0) {
-                face(corner, below, right);
-                face(right, below, across);
+                faces.push(corner, below, right, right, below, across);
             } else {
-                face(corner, below, across);
-                face(corner, across, right);
+                faces.push(corner, below, across, corner, across, right);
             }
         }
     }
 
+    const geometry = new BufferGeometry();
+
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+    geometry.setIndex(faces);
+    geometry.computeVertexNormals();
+
+    const grain = soilTexture();
     const centre: Vec3 = [(Math.min(...xs) + Math.max(...xs)) / 2, plain, (Math.min(...zs) + Math.max(...zs)) / 2];
 
     return {
-        mesh: new Mesh(painted(positions, colors), material),
+        mesh: new Mesh(
+            geometry,
+            new MeshLambertMaterial({ vertexColors: true, map: grain, bumpMap: grain, bumpScale: 1.2 }),
+        ),
         heightAt: (x, z) => heightFor(x, z, find(x, z)),
         plain,
         centre,
@@ -160,49 +174,171 @@ export function buildGround(path: RunnerPath, material: Material): Ground {
     };
 }
 
-/** The plain the modelled ground sits on, out to the horizon. */
-export function buildPlain(ground: Ground, material: Material) {
-    const disc = part(new CircleGeometry(2600, 20).rotateX(-Math.PI / 2), PALETTE.plain);
-    const mesh = new Mesh(disc, material);
+/** The plain the modelled ground sits on, out to the horizon, in the same soil. */
+export function buildPlain(ground: Ground) {
+    const disc = new CircleGeometry(2600, 20).rotateX(-Math.PI / 2);
+    const count = disc.getAttribute('position').count;
+    const colors = new Float32Array(count * 3);
+    const uvs = new Float32Array(count * 2);
+    const { r, g, b } = new Color(PALETTE.plain);
+
+    for (let index = 0; index < count; index++) {
+        colors.set([r, g, b], index * 3);
+        uvs.set(
+            [
+                disc.getAttribute('position').getX(index) / SOIL_TILE,
+                disc.getAttribute('position').getZ(index) / SOIL_TILE,
+            ],
+            index * 2,
+        );
+    }
+
+    disc.setAttribute('color', new BufferAttribute(colors, 3));
+    disc.setAttribute('uv', new BufferAttribute(uvs, 2));
+
+    const mesh = new Mesh(disc, ground.mesh.material);
 
     mesh.position.set(ground.centre[0], ground.plain - 0.3, ground.centre[2]);
 
     return mesh;
 }
 
-/** The path itself, with a white line across it at the start and at the finish. */
+/** The path: gravel with two worn ruts, its ragged edges melting into the ground, and a white line at each end. */
 export function buildTrack(path: RunnerPath) {
     const positions: number[] = [];
-    const colors: number[] = [];
-    const tones = PALETTE.track.map((tone) => new Color(tone));
-    const white = new Color(PALETTE.paper);
-    const lines = path.loop ? [path.start] : [path.start, path.finish];
+    const uvs: number[] = [];
+    const faces: number[] = [];
+    const last = path.points.length - 1;
 
-    for (let distance = 0; distance < path.points.length - 1; distance++) {
-        const [nearLeft, nearRight] = [
-            beside(path, distance, -TRACK_HALF_WIDTH, 0.06),
-            beside(path, distance, TRACK_HALF_WIDTH, 0.06),
-        ];
-        const [farLeft, farRight] = [
-            beside(path, distance + 1, -TRACK_HALF_WIDTH, 0.06),
-            beside(path, distance + 1, TRACK_HALF_WIDTH, 0.06),
-        ];
-        const tone = lines.includes(distance) ? white : tones[distance % tones.length];
+    for (let distance = 0; distance <= last; distance++) {
+        positions.push(
+            ...beside(path, distance, -TRACK_HALF_WIDTH, 0.05),
+            ...beside(path, distance, TRACK_HALF_WIDTH, 0.05),
+        );
+        uvs.push(0, distance / TRACK_TILE, 1, distance / TRACK_TILE);
 
-        for (const corner of [nearLeft, nearRight, farLeft, nearRight, farRight, farLeft]) {
-            positions.push(...corner);
-            colors.push(tone.r, tone.g, tone.b);
+        if (distance < last) {
+            const near = distance * 2;
+
+            faces.push(near, near + 1, near + 2, near + 1, near + 3, near + 2);
         }
     }
 
-    const material = facetedMaterial();
+    const geometry = new BufferGeometry();
 
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+    geometry.setIndex(faces);
+    geometry.computeVertexNormals();
+
+    const gravel = gravelTexture();
     // The path lies on the ground it was cut into: the offset keeps the two from flickering far away.
-    material.polygonOffset = true;
-    material.polygonOffsetFactor = -2;
-    material.polygonOffsetUnits = -2;
+    const material = new MeshLambertMaterial({
+        map: gravel,
+        bumpMap: gravel,
+        bumpScale: 3,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+    });
+    const group = new Group();
+    const track = new Mesh(geometry, material);
 
-    return new Mesh(painted(positions, colors), material);
+    track.receiveShadow = true;
+    group.add(track);
+
+    for (const line of path.loop ? [path.start] : [path.start, path.finish]) {
+        const paint = new Mesh(
+            new PlaneGeometry(TRACK_HALF_WIDTH * 1.5, 0.28).rotateX(-Math.PI / 2),
+            new MeshLambertMaterial({
+                color: PALETTE.paper,
+                polygonOffset: true,
+                polygonOffsetFactor: -4,
+                polygonOffsetUnits: -4,
+            }),
+        );
+
+        place(paint, path, line, 0);
+        paint.position.y += 0.06;
+        group.add(paint);
+    }
+
+    return group;
+}
+
+/** Tufts of grass and stones along the path, where the runner's eyes are: what makes a ground a place. */
+export function buildUndergrowth(path: RunnerPath, ground: Ground) {
+    const find = pathFinder(path);
+    const tufts: { position: Vec3; seed: number }[] = [];
+    const stones: { position: Vec3; seed: number }[] = [];
+
+    // Walked along the path rather than over the whole ground: only its sides are seen this close.
+    for (let distance = 0; distance < path.points.length - 1; distance += TUFT_CELL) {
+        for (let lateral = -30; lateral <= 30; lateral += TUFT_CELL) {
+            const [alongX, , alongZ] = beside(
+                path,
+                distance + noise(distance, lateral) * TUFT_CELL,
+                lateral + noise(lateral, distance) * TUFT_CELL,
+            );
+            const { gap } = find(alongX, alongZ);
+
+            if (gap < TRACK_HALF_WIDTH - 0.15) {
+                continue;
+            }
+
+            const seed = noise(alongX * 2.3, alongZ * 1.9);
+            const position: Vec3 = [alongX, ground.heightAt(alongX, alongZ), alongZ];
+
+            // Thick on the verge, sparser under the firs, and in patches rather than evenly.
+            if (seed < (gap < 5 ? 0.8 : gap < 14 ? 0.5 : 0.22) * (0.3 + 0.7 * drift(alongX / 6, alongZ / 6))) {
+                tufts.push({ position, seed });
+            } else if (seed > 0.992 && gap > TRACK_HALF_WIDTH + 0.6) {
+                stones.push({ position, seed });
+            }
+        }
+    }
+
+    const group = new Group();
+    const placement = new Object3D();
+    const tint = new Color();
+    const [fresh, dry] = [new Color('#5d7a3c'), new Color('#8a8250')];
+    const grass = new InstancedMesh(
+        tuft(),
+        new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }),
+        tufts.length,
+    );
+
+    tufts.forEach(({ position, seed }, instance) => {
+        const size = 0.45 + noise(seed * 41, 7) * 0.6;
+
+        placement.position.set(...position);
+        placement.rotation.set(0, seed * 97, 0);
+        placement.scale.set(size, size * (0.7 + noise(seed * 43, 9) * 0.8), size);
+        placement.updateMatrix();
+        grass.setMatrixAt(instance, placement.matrix);
+        grass.setColorAt(instance, tint.copy(fresh).lerp(dry, noise(seed * 47, 3) * 0.8));
+    });
+
+    const rocks = new InstancedMesh(stone(), new MeshLambertMaterial({ color: '#6f6c66' }), stones.length);
+
+    stones.forEach(({ position, seed }, instance) => {
+        const size = 0.18 + noise(seed * 53, 1) * 0.55;
+
+        placement.position.set(position[0], position[1] + size * 0.15, position[2]);
+        placement.rotation.set(seed * 11, seed * 71, seed * 5);
+        placement.scale.set(size, size * 0.6, size * (0.7 + noise(seed * 59, 2) * 0.6));
+        placement.updateMatrix();
+        rocks.setMatrixAt(instance, placement.matrix);
+        rocks.setColorAt(instance, tint.setScalar(0.7 + noise(seed * 61, 4) * 0.5));
+    });
+
+    rocks.castShadow = true;
+    rocks.receiveShadow = grass.receiveShadow = true;
+    group.add(grass, rocks);
+
+    return group;
 }
 
 /** A forest of tall firs on both sides of the path, in clumps, leaving the path and the given spots clear. */
@@ -656,16 +792,6 @@ function part(geometry: BufferGeometry, color: ColorRepresentation, matrix?: Mat
     return faceted.setAttribute('color', new BufferAttribute(colors, 3));
 }
 
-function painted(positions: number[], colors: number[]) {
-    const geometry = new BufferGeometry();
-
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
-    geometry.computeVertexNormals();
-
-    return geometry;
-}
-
 /** Firs gather in clumps, thickest a little way off the path, and thin out far from it. */
 function density(x: number, z: number, gap: number) {
     const clump = 0.5 + 0.5 * Math.sin(x * 0.043 + 0.7) * Math.sin(z * 0.051 + 1.9);
@@ -697,6 +823,221 @@ function softDisc() {
     }
 
     return disc;
+}
+
+/** The colour of the soil at a place: moss, grass, bare earth worn beside the path, needles under the firs. */
+function soil(target: Color, x: number, z: number, gap: number) {
+    const moss = drift(x / 17, z / 17);
+    const litter = drift(x / 7 + 40, z / 7 - 12);
+
+    target.set(PALETTE.grass[0]).lerp(SOIL.moss, moss * 0.8);
+    target.lerp(SOIL.litter, ease((litter - 0.45) / 0.3) * ease((gap - 5) / 8) * 0.75);
+    target.lerp(SOIL.earth, (1 - ease((gap - 1.6) / 2.6)) * 0.7);
+
+    return target.lerp(SOIL.plain, ease((gap - EDGE.from) / (EDGE.to - EDGE.from)));
+}
+
+/** Noise that changes smoothly from place to place, between 0 and 1: two octaves of it. */
+function drift(x: number, z: number) {
+    const smooth = (u: number, v: number) => {
+        const [cellX, cellZ] = [Math.floor(u), Math.floor(v)];
+        const [fx, fz] = [ease(u - cellX), ease(v - cellZ)];
+        const top = noise(cellX, cellZ) + (noise(cellX + 1, cellZ) - noise(cellX, cellZ)) * fx;
+        const bottom = noise(cellX, cellZ + 1) + (noise(cellX + 1, cellZ + 1) - noise(cellX, cellZ + 1)) * fx;
+
+        return top + (bottom - top) * fz;
+    };
+
+    return smooth(x, z) * 0.65 + smooth(x * 2.7 + 5, z * 2.7 + 3) * 0.35;
+}
+
+/** A sequence of repeatable numbers between 0 and 1, for drawing the same texture on every visit. */
+function sequence(seed: number) {
+    let state = seed;
+
+    return () => {
+        state = (state * 1664525 + 1013904223) % 4294967296;
+
+        return state / 4294967296;
+    };
+}
+
+function tiling(canvas: HTMLCanvasElement) {
+    const texture = new CanvasTexture(canvas);
+
+    texture.wrapS = texture.wrapT = RepeatWrapping;
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = 8;
+
+    return texture;
+}
+
+/** Speckled light and dark, to break up the ground's colour and give its surface a grain up close. */
+function soilTexture() {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    const next = sequence(7);
+
+    canvas.width = canvas.height = 512;
+
+    if (context) {
+        context.fillStyle = '#c9c9c9';
+        context.fillRect(0, 0, 512, 512);
+
+        for (let mark = 0; mark < 9000; mark++) {
+            const [x, y, size, shade] = [next() * 512, next() * 512, 1 + next() * next() * 9, next()];
+
+            context.fillStyle =
+                shade > 0.5 ? `rgba(255, 255, 255, ${0.05 + next() * 0.16})` : `rgba(0, 0, 0, ${0.05 + next() * 0.2})`;
+
+            // Drawn again across each edge, so the tile repeats without a seam.
+            for (const [dx, dy] of [
+                [0, 0],
+                [512, 0],
+                [-512, 0],
+                [0, 512],
+                [0, -512],
+            ]) {
+                context.beginPath();
+                context.ellipse(x + dx, y + dy, size, size * (0.3 + next() * 0.5), next() * Math.PI, 0, Math.PI * 2);
+                context.fill();
+            }
+        }
+    }
+
+    return tiling(canvas);
+}
+
+/** Gravel across the width of the path: stones, two darker ruts, a little grass down the middle, ragged edges. */
+function gravelTexture() {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    const next = sequence(19);
+    const [width, height] = [256, 1024];
+
+    canvas.width = width;
+    canvas.height = height;
+
+    if (context) {
+        context.fillStyle = PALETTE.track[0];
+        context.fillRect(0, 0, width, height);
+
+        for (const [rut, shade] of [
+            [0.3, 'rgba(40, 32, 24, 0.3)'],
+            [0.7, 'rgba(40, 32, 24, 0.3)'],
+            [0.5, 'rgba(70, 92, 50, 0.3)'],
+        ] as const) {
+            const band = context.createLinearGradient((rut - 0.11) * width, 0, (rut + 0.11) * width, 0);
+
+            band.addColorStop(0, 'rgba(0, 0, 0, 0)');
+            band.addColorStop(0.5, shade);
+            band.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            context.fillStyle = band;
+            context.fillRect(0, 0, width, height);
+        }
+
+        for (let pebble = 0; pebble < 7000; pebble++) {
+            const [x, y, size, shade] = [next() * width, next() * height, 0.6 + next() * next() * 3.4, next()];
+
+            context.fillStyle =
+                shade > 0.55
+                    ? `rgba(236, 226, 208, ${0.15 + next() * 0.4})`
+                    : `rgba(48, 40, 32, ${0.12 + next() * 0.35})`;
+
+            for (const dy of [0, height, -height]) {
+                context.beginPath();
+                context.ellipse(x, y + dy, size, size * (0.5 + next() * 0.5), next() * Math.PI, 0, Math.PI * 2);
+                context.fill();
+            }
+        }
+
+        // The edges are rubbed out unevenly, in a pattern that comes round with the tile.
+        context.globalCompositeOperation = 'destination-out';
+
+        for (let y = 0; y < height; y += 2) {
+            const turn = (y / height) * Math.PI * 2;
+
+            for (const side of [0, 1]) {
+                const reach =
+                    width *
+                    (0.13 +
+                        0.05 * Math.sin(turn * 3 + side * 2) +
+                        0.03 * Math.sin(turn * 11 + side) +
+                        0.015 * Math.sin(turn * 29));
+                const fade = context.createLinearGradient(
+                    side === 0 ? 0 : width,
+                    0,
+                    side === 0 ? reach : width - reach,
+                    0,
+                );
+
+                fade.addColorStop(0, 'rgba(0, 0, 0, 1)');
+                fade.addColorStop(0.35, 'rgba(0, 0, 0, 0.85)');
+                fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                context.fillStyle = fade;
+                context.fillRect(side === 0 ? 0 : width - reach, y, reach, 2);
+            }
+        }
+    }
+
+    return tiling(canvas);
+}
+
+/** A clump of blades. Their normals point up, so grass takes the light as the ground under it does. */
+function tuft() {
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const normals: number[] = [];
+
+    for (let blade = 0; blade < 7; blade++) {
+        const turn = blade * 2.4;
+        const [away, lean, tall] = [
+            0.03 + noise(blade, 1) * 0.1,
+            0.06 + noise(blade, 2) * 0.14,
+            0.22 + noise(blade, 3) * 0.3,
+        ];
+        const [x, z] = [Math.cos(turn) * away, Math.sin(turn) * away];
+        const [sideX, sideZ] = [-Math.sin(turn) * 0.022, Math.cos(turn) * 0.022];
+
+        positions.push(
+            x - sideX,
+            0,
+            z - sideZ,
+            x + sideX,
+            0,
+            z + sideZ,
+            x + Math.cos(turn) * lean,
+            tall,
+            z + Math.sin(turn) * lean,
+        );
+        colors.push(0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 1.15, 1.15, 1.15);
+        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+    }
+
+    const geometry = new BufferGeometry();
+
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
+
+    return geometry;
+}
+
+/** A stone: a ball knocked out of round, smooth enough to look worn. */
+function stone() {
+    const geometry = new IcosahedronGeometry(1, 1);
+    const position = geometry.getAttribute('position');
+
+    for (let index = 0; index < position.count; index++) {
+        const [x, y, z] = [position.getX(index), position.getY(index), position.getZ(index)];
+        const dent = 0.78 + noise(Math.round(x * 5) + Math.round(y * 5) * 3, Math.round(z * 5)) * 0.4;
+
+        position.setXYZ(index, x * dent, y * dent, z * dent);
+    }
+
+    geometry.computeVertexNormals();
+
+    return geometry;
 }
 
 function hills(x: number, z: number) {

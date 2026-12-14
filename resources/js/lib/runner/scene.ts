@@ -23,6 +23,7 @@ import {
     buildPlain,
     buildProp,
     buildTrack,
+    buildUndergrowth,
     facetedMaterial,
 } from './scenery';
 import type { StageProp } from './scenery';
@@ -106,13 +107,13 @@ export async function createRunnerScene({
     renderer.shadowMap.type = PCFSoftShadowMap;
     renderer.toneMapping = ACESFilmicToneMapping;
 
-    const ground = buildGround(path, material);
-    const [plain, track] = [buildPlain(ground, material), buildTrack(path)];
+    const ground = buildGround(path);
+    const [plain, track] = [buildPlain(ground), buildTrack(path)];
     const clearings: Vec3[] = [];
     const lights: SpriteMaterial[] = [];
     const lamps: PointLight[] = [];
 
-    ground.mesh.receiveShadow = plain.receiveShadow = track.receiveShadow = true;
+    ground.mesh.receiveShadow = plain.receiveShadow = true;
     scene.add(camera, ground.mesh, plain, track);
 
     props.forEach((kind, stage) => {
@@ -126,6 +127,18 @@ export async function createRunnerScene({
         }
     });
 
+    // From its two end stops the runner looks straight at an arch, across whatever bend lies between: no fir there.
+    for (const [stop, line] of [
+        [first, path.start],
+        [last, path.finish],
+    ]) {
+        const [eye, arch] = [pointAt(path, stop), pointAt(path, line)];
+
+        for (let share = 0; share <= 1; share += 0.2) {
+            clearings.push([eye[0] + (arch[0] - eye[0]) * share, 0, eye[2] + (arch[2] - eye[2]) * share]);
+        }
+    }
+
     const arches = path.loop
         ? [buildArch(path, path.start, labels.loop, true, material)]
         : [
@@ -134,7 +147,13 @@ export async function createRunnerScene({
           ];
     const [ridges, mist] = [buildRidges(ground), buildMist(path, ground)];
 
-    scene.add(...arches.map((arch) => arch.group), buildFirs(path, ground, clearings), ...ridges, mist.group);
+    scene.add(
+        ...arches.map((arch) => arch.group),
+        buildFirs(path, ground, clearings),
+        buildUndergrowth(path, ground),
+        ...ridges,
+        mist.group,
+    );
 
     // The runner should face the sunset when it happens, and find the moon over the finish.
     const sky = buildSky(
