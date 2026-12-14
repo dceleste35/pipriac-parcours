@@ -24,6 +24,8 @@ const FIGURES = [
     { value: '800 €', label: 'remis à L’étoile de Marin en 2026' },
 ];
 
+const BIB_TILTS = ['-rotate-2', 'rotate-1', '-rotate-1'];
+
 export default function Home({ races, partners, runner_course }: Props) {
     return (
         <SiteLayout>
@@ -40,12 +42,24 @@ export default function Home({ races, partners, runner_course }: Props) {
                 ]}
             />
 
-            <section id="chiffres" className="mx-auto max-w-7xl scroll-mt-18 px-5 py-16 lg:px-8">
-                <dl className="grid gap-10 sm:grid-cols-3">
-                    {FIGURES.map((figure) => (
-                        <div key={figure.label} className="flex flex-col-reverse gap-1">
-                            <dt className="text-lg text-paper-dim">{figure.label}</dt>
-                            <dd className="display text-7xl text-brand-bright lg:text-8xl">{figure.value}</dd>
+            <section id="chiffres" className="mx-auto max-w-7xl scroll-mt-18 px-5 pt-6 pb-20 lg:px-8">
+                <h2 className="eyebrow text-paper-dim">La Perdrilaise en chiffres</h2>
+                {/* Pinned like race bibs: what the event adds up to, once the run is over. */}
+                <dl className="mt-8 grid gap-8 sm:grid-cols-3 sm:gap-6 lg:gap-10">
+                    {FIGURES.map((figure, index) => (
+                        <div
+                            key={figure.label}
+                            className={`relative flex flex-col-reverse gap-2 bg-paper px-6 pt-9 pb-7 text-ink shadow-[8px_8px_0_rgba(0,0,0,0.4)] ${BIB_TILTS[index % BIB_TILTS.length]}`}
+                        >
+                            {['left-4', 'right-4'].map((side) => (
+                                <span
+                                    key={side}
+                                    aria-hidden="true"
+                                    className={`absolute top-3 h-2.5 w-2.5 rounded-full bg-ink ${side}`}
+                                />
+                            ))}
+                            <dt className="text-lg">{figure.label}</dt>
+                            <dd className="display text-7xl text-brand lg:text-8xl">{figure.value}</dd>
                         </div>
                     ))}
                 </dl>
