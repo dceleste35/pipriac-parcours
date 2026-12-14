@@ -23,6 +23,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Lint Rust: `cargo clippy --all-targets`
 - Format Rust: `cargo fmt`
 - Typecheck frontend: `npm run types:check`
+- Test frontend: `npm test`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
 
@@ -44,6 +45,7 @@ La Perdrilaise is the website of a charity running event. Notes that are not obv
 - Uploaded files go on the `public` disk through `src/support/media.rs`, which also removes the file an upload replaces.
 - The fixed pages of the site are the `PageSlot` enum in `src/models/page.rs`. A slot renders with its default title until the association writes it, so adding a page means adding a slot, not a seeded row.
 - A race's address (`slug`) is derived from its name once and never changes.
+- The home page opens on the runner view (`resources/js/components/RunnerView.tsx`): its stages are the home's own sections, written once in `Home.tsx` and laid out as panels over the 3D run or as plain sections (`useImmersive`). Everything that imports `three` lives in `resources/js/lib/runner/scene.ts` and its siblings, loaded with `import()`; keep it out of the page chunk. Without WebGL 2 or with reduced motion the page is the plain sections, so a stage must read well both ways.
 - Race colours come from the database, so text on them uses `readableOn` (`resources/js/lib/colors.ts`) to stay legible.
 
 ## Skills

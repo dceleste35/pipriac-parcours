@@ -33,6 +33,7 @@ For local work only, `laravel db:seed local_admin` creates the account defined i
 | Content models | `src/models/` (races, programme items, partners, albums, pages) |
 | GPX reading | `src/support/course.rs` |
 | 3D course map | `resources/js/components/CourseMap3D.tsx` |
+| Runner view on the home page | `resources/js/components/RunnerView.tsx`, `resources/js/lib/runner/` |
 | Starting content | `database/seeders/content.rs` |
 | Edition settings | `src/config/site.rs`, read from the `SITE_*` variables in `.env` |
 
@@ -45,6 +46,10 @@ The association edits everything from the admin: races (with their logo and GPX 
 Free text uses a small syntax: a blank line separates paragraphs, a line starting with `## ` is a heading, and lines starting with `- ` form a list.
 
 The date, place, edition number and registration link of the next edition are set with the `SITE_*` variables.
+
+## The runner view
+
+The home page opens on a low-poly run drawn with Three.js: scrolling moves the runner along a path, the run stops at each section of the page, and the sky goes from day to night. The path takes the shape and the climbs of the longest course in the database, sent by the server as a 64-point outline; without any course it follows a made-up path. The scene is fetched only when it runs. Browsers without WebGL 2, and visitors who asked for reduced motion, get the same sections as a plain page.
 
 ## Courses and the 3D map
 
@@ -65,6 +70,7 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 npm run types:check
+npm test
 npm run check
 npm run build
 ```

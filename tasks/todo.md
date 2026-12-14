@@ -33,6 +33,19 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 - [x] Head metadata rendered by the server, French error pages, sharing image and icons, readable text on race colours, every page checked at 390 px
 - [x] CI actions pinned, README, project notes in AGENTS.md
 
+## Step 6 — Runner view on the home page
+
+Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections become the stops of a scroll-driven run.
+
+- [x] `Course::outline` and `runner_course` sent by the home handler (longest course, 64 points in metres), with tests
+- [x] Path and timeline maths (`resources/js/lib/runner/`), covered by `npm test` (Vitest through Vite+, added to CI)
+- [x] Three.js scene: terrain, path, firs, arches, stop props, sky from day to night, headlamp
+- [x] `RunnerView` shell: classic and immersive modes, sticky scene, panels in flow, stage rail, skip link
+- [x] Home sections turned into stages; figures and partners stay below; the countdown moved to the registration stage
+- [x] Fallbacks (no WebGL, reduced motion), keyboard pass, off-screen pause
+- [x] Checked in a browser at 1440 px and 390 px, with a course and with the procedural path
+- [x] CI commands green, README and AGENTS.md notes
+
 ## Open points for the association
 
 - Which race runs on which day, start times, prices
@@ -48,3 +61,12 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 - The 3D map shows the real 5 km and 10 km courses in the local database. Both follow the roads on the aerial imagery.
 - Not checked in a browser: file uploads through the admin forms (covered by feature tests), and the site on a real phone.
 - Albums link to hosted photos and carry a cover; photos uploaded inside an album are not built.
+
+### Runner view (step 6)
+
+- 71 Rust tests and 26 frontend tests pass; `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `npm run types:check`, `npm run check` and `npm run build` are clean. The scene is its own chunk (about 150 kB gzipped), requested on the home page only.
+- Checked in the browser at 1440 × 900 and 390 × 844 with the local 10 km course: the five stops, day to night, the headlamp, both arches, the props, the rail and its anchors, tabbing into a stage that has not arrived yet. Console free of errors.
+- Fallbacks checked: reduced motion (emulated by overriding `matchMedia`) and a lost WebGL context both give the classic sections with every link. The gallery page requests nothing of the scene.
+- The loop draws no frame once the camera has settled, nor while the section is off screen.
+- The procedural path was checked by building the scene without an outline on a scratch canvas, not by emptying the database.
+- Not checked: a real phone (frame rate, the address bar resizing the viewport), a screen reader, and a looped course in the browser (the loop case is covered by the path tests only: the longest local course is point to point).
