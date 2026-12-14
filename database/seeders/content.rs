@@ -173,29 +173,52 @@ async fn page(slot: PageSlot, intro: &str, body: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn supported_causes() -> laravel::Result<()> {
-    Partner::first_or_create(
-        Partner::name.eq("L’étoile de Marin"),
-        create!(Partner {
-            kind: PartnerKind::Supported,
-            description: "800 € remis après la 5ᵉ édition, en avril 2026.",
-            position: 0,
-            ..
-        }),
-    )
-    .await?;
+struct CauseSeed {
+    name: &'static str,
+    description: &'static str,
+    url: Option<&'static str>,
+    logo_file: &'static str,
+    logo: &'static [u8],
+}
 
-    Partner::first_or_create(
-        Partner::name.eq("AFM-Téléthon"),
-        create!(Partner {
-            kind: PartnerKind::Supported,
-            description: "Le bénéfice du FAST 10K de décembre est reversé au Téléthon.",
-            url: "https://www.afm-telethon.fr",
-            position: 1,
-            ..
-        }),
-    )
-    .await?;
+/// Logos as each association publishes its own: L’étoile de Marin's from its HelloAsso page, the AFM-Téléthon's
+/// from afm-telethon.fr.
+const CAUSES: [CauseSeed; 2] = [
+    CauseSeed {
+        name: "L’étoile de Marin",
+        description: "800 € remis après la 5ᵉ édition, en avril 2026.",
+        url: Some("https://www.helloasso.com/associations/l-etoile-de-marin"),
+        logo_file: "etoile-de-marin.png",
+        logo: include_bytes!("media/cause-etoile-de-marin.png"),
+    },
+    CauseSeed {
+        name: "AFM-Téléthon",
+        description: "Le bénéfice du FAST 10K de décembre est reversé au Téléthon.",
+        url: Some("https://www.afm-telethon.fr"),
+        logo_file: "afm-telethon.png",
+        logo: include_bytes!("media/cause-afm-telethon.png"),
+    },
+];
+
+async fn supported_causes() -> laravel::Result<()> {
+    for (position, seed) in (0i32..).zip(&CAUSES) {
+        let logo_path = format!("partners/{}", seed.logo_file);
+
+        storage::disk(media::DISK)?.put(&logo_path, seed.logo).await?;
+
+        Partner::first_or_create(
+            Partner::name.eq(seed.name),
+            create!(Partner {
+                kind: PartnerKind::Supported,
+                description: seed.description,
+                url: seed.url.map(str::to_owned),
+                logo_path,
+                position,
+                ..
+            }),
+        )
+        .await?;
+    }
 
     Ok(())
 }
