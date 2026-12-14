@@ -1,4 +1,4 @@
-import { Form, Head, Link } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
 
 import logo from '../../../images/logo-perdrilaise.webp';
 import { TextInput } from '../../components/admin/fields';
@@ -6,8 +6,6 @@ import { TextInput } from '../../components/admin/fields';
 export default function Login() {
     return (
         <>
-            <Head title="Connexion — La Perdrilaise" />
-
             <main className="flex min-h-screen flex-col items-center justify-center gap-8 px-5 py-12">
                 <img src={logo} alt="La Perdrilaise" className="h-32 w-28 bg-white object-contain p-1.5" />
 

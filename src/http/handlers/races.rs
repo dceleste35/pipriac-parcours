@@ -1,3 +1,4 @@
+use laravel::head::{self, Head, OgImage};
 use laravel::inertia::{self, Page, props};
 
 use crate::models::Race;
@@ -9,10 +10,18 @@ pub async fn show(race: Race) -> laravel::Result<Page> {
         .get()
         .await?;
 
+    let race = race.detail().await?;
+    let head = Head::new().title(&race.summary.name).description(&race.summary.tagline);
+
+    head::merge(match &race.summary.logo_url {
+        Some(logo) => head.og_image(OgImage::new(logo).alt(format!("Logo {}", race.summary.name))),
+        None => head,
+    });
+
     Ok(inertia::render(
         "Races/Show",
         props! {
-            race => race.detail().await?,
+            race,
             others => Race::summaries(&others).await?,
         },
     ))

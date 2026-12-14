@@ -1,9 +1,10 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import type { CSSProperties } from 'react';
 
 import { ButtonLink } from '../../components/ButtonLink';
 import { PageHeader } from '../../components/PageHeader';
 import { SiteLayout } from '../../layouts/SiteLayout';
+import { readableOn } from '../../lib/colors';
 import { DAY_LABELS } from '../../types';
 import type { Day, ProgramEntry, SharedProps } from '../../types';
 
@@ -21,8 +22,6 @@ export default function Show({ day, entries }: Props) {
 
     return (
         <SiteLayout>
-            <Head title={`${title} — La Perdrilaise`} />
-
             <PageHeader eyebrow="Inscription" title={title}>
                 <Link
                     href={`/programme/${DAY_SLUGS[otherDay]}`}
@@ -51,8 +50,13 @@ export default function Show({ day, entries }: Props) {
                                     {entry.race && (
                                         <Link
                                             href={`/courses/${entry.race.slug}`}
-                                            style={{ '--race': entry.race.color } as CSSProperties}
-                                            className="eyebrow mt-1 inline-flex min-h-11 items-center bg-(--race) px-4 text-sm text-white"
+                                            style={
+                                                {
+                                                    '--race': entry.race.color,
+                                                    '--on-race': readableOn(entry.race.color),
+                                                } as CSSProperties
+                                            }
+                                            className="eyebrow mt-1 inline-flex min-h-11 items-center bg-(--race) px-4 text-sm text-(--on-race)"
                                         >
                                             {entry.race.name}
                                         </Link>

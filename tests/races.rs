@@ -47,3 +47,21 @@ async fn a_race_page_carries_its_course(app: Application) -> laravel::Result<()>
 async fn an_unknown_race_is_not_found(app: Application) {
     app.get("/courses/marathon").await.assert_not_found();
 }
+
+#[laravel::test]
+async fn a_race_page_is_titled_and_described_after_the_race(app: Application) -> laravel::Result<()> {
+    create!(Race::factory() {
+        slug: "color-run",
+        name: "Color Run",
+        tagline: "Cinq kilomètres de couleurs.",
+    })
+    .await?;
+
+    app.get("/courses/color-run")
+        .await
+        .assert_head()
+        .title("Color Run · La Perdrilaise")
+        .meta("description", "Cinq kilomètres de couleurs.");
+
+    Ok(())
+}

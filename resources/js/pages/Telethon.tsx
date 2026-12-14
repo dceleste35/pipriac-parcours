@@ -1,5 +1,3 @@
-import { Head } from '@inertiajs/react';
-
 import logo from '../../images/logo-telethon.webp';
 import { LogoCard } from '../components/LogoCard';
 import { Prose } from '../components/Prose';
@@ -14,8 +12,6 @@ interface Props {
 export default function Telethon({ page }: Props) {
     return (
         <SiteLayout>
-            <Head title={`${page.title} — La Perdrilaise`} />
-
             <section className="bg-telethon text-white">
                 <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 pt-12 pb-10 lg:grid-cols-[1.4fr_1fr] lg:px-8 lg:pt-16">
                     <div className="flex flex-col items-start gap-6">

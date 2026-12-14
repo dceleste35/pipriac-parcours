@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import type { CSSProperties } from 'react';
 
 import { ButtonLink } from '../components/ButtonLink';
@@ -19,8 +19,6 @@ export default function Registration({ page, races }: Props) {
 
     return (
         <SiteLayout>
-            <Head title={`${page.title} — La Perdrilaise`} />
-
             <PageHeader eyebrow="Inscription" title={page.title} intro={page.intro}>
                 <ButtonLink href={site.registration_url}>
                     S’inscrire sur Klikego

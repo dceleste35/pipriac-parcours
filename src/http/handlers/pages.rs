@@ -1,3 +1,4 @@
+use laravel::head;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Deserialize;
@@ -19,10 +20,14 @@ pub async fn show(Params(page): Params<AssociationPage>) -> laravel::Result<iner
         AssociationPage::Join => PageSlot::Join,
     };
 
+    let page = slot.content().await?;
+
+    head::merge(page.head());
+
     Ok(inertia::render(
         "Pages/Show",
         props! {
-            page => slot.content().await?,
+            page,
             section => "L’association",
         },
     ))

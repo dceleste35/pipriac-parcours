@@ -34,6 +34,18 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`app.get`, `app.post`, etc.) with subsystem fakes (`queue::fake`, `mail::fake`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
+## This Application
+
+La Perdrilaise is the website of a charity running event. Notes that are not obvious from the code:
+
+- Interface text is French (public site and admin). Code, comments, commit messages and docs are English.
+- Validation has no translation layer in this framework version, so every rule on a request-validated struct carries its French `.message(..)` (and `invalid = ".."` for type errors). Follow `src/http/handlers/admin/races.rs`.
+- Page titles and descriptions are set in Rust with `head::merge` (the app uses `serverHead`). Do not add `<Head title>` to public React pages.
+- Uploaded files go on the `public` disk through `src/support/media.rs`, which also removes the file an upload replaces.
+- The fixed pages of the site are the `PageSlot` enum in `src/models/page.rs`. A slot renders with its default title until the association writes it, so adding a page means adding a slot, not a seeded row.
+- A race's address (`slug`) is derived from its name once and never changes.
+- Race colours come from the database, so text on them uses `readableOn` (`resources/js/lib/colors.ts`) to stay legible.
+
 ## Skills
 
 Load the relevant skill under `.agents/skills/` when working on these areas:

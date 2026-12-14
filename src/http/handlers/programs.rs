@@ -1,3 +1,4 @@
+use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde::Deserialize;
@@ -14,9 +15,9 @@ pub enum DaySlug {
 }
 
 pub async fn show(Params(slug): Params<DaySlug>) -> laravel::Result<Page> {
-    let day = match slug {
-        DaySlug::Samedi => Day::Saturday,
-        DaySlug::Dimanche => Day::Sunday,
+    let (day, title) = match slug {
+        DaySlug::Samedi => (Day::Saturday, "Programme du samedi"),
+        DaySlug::Dimanche => (Day::Sunday, "Programme du dimanche"),
     };
 
     let items = ProgramItem::query()
@@ -28,6 +29,8 @@ pub async fn show(Params(slug): Params<DaySlug>) -> laravel::Result<Page> {
         .await?;
 
     let entries: Vec<_> = items.iter().map(ProgramItem::entry).collect();
+
+    head::merge(Head::new().title(title));
 
     Ok(inertia::render("Program/Show", props! { day, entries }))
 }

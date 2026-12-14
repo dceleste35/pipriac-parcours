@@ -1,7 +1,8 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::head::{Head, OgImage, OgType, Robots, TwitterCard};
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::http::middleware::HandleInertiaRequests;
 use crate::models::User;
 use crate::routes;
 
@@ -23,9 +24,27 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
-                web.append(inertia::middleware(HandleInertiaRequests))
-                    .append(example_middleware);
+                web.append(inertia::middleware(HandleInertiaRequests));
             });
+        })
+        .with_head(|head, config| {
+            head.defaults(
+                Head::new()
+                    .description(
+                        "Un événement solidaire, sportif et festif à Pipriac (35) : Kids Run, Color Run, 10 km et trails.",
+                    )
+                    .canonical()
+                    .og_type(OgType::Website)
+                    .og_site_name(&config.app.name)
+                    .og_image(
+                        OgImage::new("/og-image.png")
+                            .alt("Le logo de La Perdrilaise : un coureur souriant devant un toit rouge")
+                            .size(1200, 630),
+                    )
+                    .twitter_card(TwitterCard::SummaryLargeImage),
+            );
+            head.errors(Head::new().title("Erreur").robots([Robots::NoIndex, Robots::Follow]));
+            head.error(404, Head::new().title("Page introuvable"));
         })
 }
 

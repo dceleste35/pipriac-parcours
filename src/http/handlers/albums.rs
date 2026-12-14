@@ -1,3 +1,4 @@
+use laravel::head;
 use laravel::inertia::{self, Page, props};
 
 use crate::models::{Album, PageSlot};
@@ -10,10 +11,14 @@ pub async fn index() -> laravel::Result<Page> {
         .get()
         .await?;
 
+    let page = PageSlot::Gallery.content().await?;
+
+    head::merge(page.head());
+
     Ok(inertia::render(
         "Gallery/Index",
         props! {
-            page => PageSlot::Gallery.content().await?,
+            page,
             albums => Album::summaries(&albums).await?,
         },
     ))

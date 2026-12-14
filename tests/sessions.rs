@@ -108,3 +108,14 @@ async fn the_dashboard_counts_the_content(app: Application) -> laravel::Result<(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_login_page_and_the_admin_stay_out_of_search_engines(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/connexion").await.assert_head().has("robots");
+    app.get("/admin").acting_as(&user).await.assert_head().has("robots");
+    app.get("/").await.assert_head().missing("robots");
+
+    Ok(())
+}

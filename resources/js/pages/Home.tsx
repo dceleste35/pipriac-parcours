@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 
 import logo from '../../images/logo-perdrilaise.webp';
 import { ButtonLink } from '../components/ButtonLink';
@@ -27,8 +27,6 @@ export default function Home({ races, partners }: Props) {
 
     return (
         <SiteLayout>
-            <Head title="La Perdrilaise — courses solidaires à Pipriac" />
-
             <section className="mx-auto grid max-w-7xl items-center gap-12 px-5 pt-12 pb-16 lg:grid-cols-[1.25fr_1fr] lg:px-8 lg:pt-20 lg:pb-24">
                 <div className="flex flex-col items-start gap-7">
                     <p className="eyebrow text-brand-bright">

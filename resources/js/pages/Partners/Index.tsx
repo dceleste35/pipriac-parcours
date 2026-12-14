@@ -1,5 +1,3 @@
-import { Head } from '@inertiajs/react';
-
 import { ExternalIcon } from '../../components/icons';
 import { PageHeader } from '../../components/PageHeader';
 import { SiteLayout } from '../../layouts/SiteLayout';
@@ -13,7 +11,6 @@ interface Props {
 export default function Index({ page, partners }: Props) {
     return (
         <SiteLayout>
-            <Head title={`${page.title} — La Perdrilaise`} />
             <PageHeader eyebrow="L’association" title={page.title} intro={page.intro} />
 
             <section className="mx-auto max-w-7xl px-5 pb-20 lg:px-8">

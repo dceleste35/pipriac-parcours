@@ -1,34 +1,78 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# La Perdrilaise
 
-## About Laravel
+The website of La Perdrilaise, a charity running event in Pipriac (Brittany): a Kids Run, a Color Run, a measured 10 km and two trails. It presents the races, the programme, the association and its partners, and shows each course on a 3D map.
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+Built with [Laravel for Rust](https://laravel.com/rust) (0.3, beta), Inertia 3, React 19, TypeScript and Tailwind 4, on PostgreSQL.
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+## Getting started
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+You need Rust 1.99 or later, Node.js, the `laravel` CLI and a local PostgreSQL server.
 
-## Learning Laravel
+```sh
+cp .env.example .env          # then point DATABASE_URL at your PostgreSQL user
+laravel key:generate
+npm install
+laravel migrate --seed        # creates the tables and the starting content
+laravel dev                   # server, queue worker and Vite on http://127.0.0.1:8000
+```
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+To sign in to the admin at `/connexion`, create an account:
 
-## Code of Conduct
+```sh
+laravel admin:create
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+For local work only, `laravel db:seed local_admin` creates the account defined in `database/seeders/local.rs`.
 
-## Security Vulnerabilities
+## What lives where
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+| Area | Location |
+| --- | --- |
+| Public pages | `src/http/handlers/`, `resources/js/pages/` |
+| Admin | `src/http/handlers/admin/`, `resources/js/pages/Admin/`, routes in `src/routes/admin.rs` |
+| Content models | `src/models/` (races, programme items, partners, albums, pages) |
+| GPX reading | `src/support/course.rs` |
+| 3D course map | `resources/js/components/CourseMap3D.tsx` |
+| Starting content | `database/seeders/content.rs` |
+| Edition settings | `src/config/site.rs`, read from the `SITE_*` variables in `.env` |
 
-## License
+Interface text is in French. Code, comments, commits and docs are in English.
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+## Content
+
+The association edits everything from the admin: races (with their logo and GPX course), the Saturday and Sunday programmes, partners and supported causes, gallery albums and the free-text pages.
+
+Free text uses a small syntax: a blank line separates paragraphs, a line starting with `## ` is a heading, and lines starting with `- ` form a list.
+
+The date, place, edition number and registration link of the next edition are set with the `SITE_*` variables.
+
+## Courses and the 3D map
+
+A race gets its course from a GPX file, uploaded in the admin or attached from the command line:
+
+```sh
+laravel course:import color-run path/to/course.gpx
+```
+
+The file is read once: distance, climb and a simplified track are stored on the race. The race page then draws the track with MapLibre GL JS over IGN aerial imagery (Géoplateforme) draped on open elevation tiles (Mapzen terrain tiles hosted by AWS). Both sources are public and need no key.
+
+## Checks
+
+Run these before committing. CI runs the same.
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+npm run types:check
+npm run check
+npm run build
+```
+
+Tests need a PostgreSQL user that may create databases: each test runs in its own copy of the database named in `DATABASE_URL`.
+
+## Deployment
+
+The application builds to a single binary (`cargo build --release` and `npm run build`). It needs PostgreSQL and a writable or S3-compatible `public` disk for uploads. See the [deployment guide](https://laravel.com/rust/docs/deployment). Hosting is not chosen yet.
+
+Laravel for Rust is in beta and may ship breaking changes before 1.0. The version is pinned in `Cargo.lock`; read `docs/upgrade.md` of the new release before upgrading.

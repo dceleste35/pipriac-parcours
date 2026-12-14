@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import type { CSSProperties } from 'react';
 
+import { readableOn } from '../lib/colors';
 import { DAY_LABELS } from '../types';
 import type { RaceSummary } from '../types';
 import { ArrowRightIcon } from './icons';
@@ -9,8 +10,8 @@ export function RaceCard({ race }: { race: RaceSummary }) {
     return (
         <Link
             href={`/courses/${race.slug}`}
-            style={{ '--race': race.color } as CSSProperties}
-            className="group relative flex flex-col overflow-hidden bg-(--race) text-white transition-transform hover:-translate-y-1"
+            style={{ '--race': race.color, '--on-race': readableOn(race.color) } as CSSProperties}
+            className="group relative flex flex-col overflow-hidden bg-(--race) text-(--on-race) transition-transform hover:-translate-y-1"
         >
             <div className="flex items-start justify-between gap-4 p-6 pb-0">
                 <div>

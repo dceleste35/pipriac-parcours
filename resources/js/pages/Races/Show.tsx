@@ -1,4 +1,4 @@
-import { Head, usePage } from '@inertiajs/react';
+import { usePage } from '@inertiajs/react';
 import type { CSSProperties } from 'react';
 
 import { ButtonLink } from '../../components/ButtonLink';
@@ -9,6 +9,7 @@ import { Prose } from '../../components/Prose';
 import { RaceCard, formatDistance, formatSchedule } from '../../components/RaceCard';
 import { Slash } from '../../components/Slash';
 import { SiteLayout } from '../../layouts/SiteLayout';
+import { readableOn } from '../../lib/colors';
 import type { RaceDetail, RaceSummary, SharedProps } from '../../types';
 
 interface Props {
@@ -22,13 +23,14 @@ export default function Show({ race, others }: Props) {
 
     return (
         <SiteLayout>
-            <Head title={`${race.name} — La Perdrilaise`} />
-
-            <section style={{ '--race': race.color } as CSSProperties} className="bg-(--race) text-white">
+            <section
+                style={{ '--race': race.color, '--on-race': readableOn(race.color) } as CSSProperties}
+                className="bg-(--race) text-(--on-race)"
+            >
                 <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 pt-12 pb-10 lg:grid-cols-[1.4fr_1fr] lg:px-8 lg:pt-16">
                     <div className="flex flex-col items-start gap-6">
                         <p className="eyebrow">{formatSchedule(race)}</p>
-                        <h1 className="band bg-white text-6xl text-(--race) sm:text-8xl">{race.name}</h1>
+                        <h1 className="band bg-(--on-race) text-6xl text-(--race) sm:text-8xl">{race.name}</h1>
                         <p className="mt-2 max-w-xl text-2xl">{race.tagline}</p>
                         <ButtonLink href={race.registration_url ?? site.registration_url} variant="light">
                             S’inscrire
@@ -91,6 +93,15 @@ export default function Show({ race, others }: Props) {
                         tracé.
                     </p>
                     <CourseMap3D course={race.course} color={race.color} />
+                    {race.gpx_url && (
+                        <a
+                            href={race.gpx_url}
+                            download
+                            className="eyebrow mt-4 inline-flex min-h-11 items-center underline underline-offset-4 hover:text-brand-bright"
+                        >
+                            Télécharger le parcours (GPX)
+                        </a>
+                    )}
                 </section>
             )}
 

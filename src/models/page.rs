@@ -1,3 +1,4 @@
+use laravel::head::Head;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 use serde::Serialize;
@@ -91,6 +92,18 @@ pub struct PageContent {
     pub title: String,
     pub intro: Option<String>,
     pub body: String,
+}
+
+impl PageContent {
+    /// The page's title and, when it has one, its introduction as the description.
+    pub fn head(&self) -> Head {
+        let head = Head::new().title(&self.title);
+
+        match &self.intro {
+            Some(intro) => head.description(intro),
+            None => head,
+        }
+    }
 }
 
 #[factory(Page)]

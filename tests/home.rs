@@ -41,3 +41,13 @@ async fn every_page_knows_the_next_edition(app: Application) {
         .equals("site.event_date", "2027-04-03")
         .has("site.registration_url");
 }
+
+#[laravel::test]
+async fn the_home_page_has_its_own_title_and_a_sharing_image(app: Application) {
+    app.get("/")
+        .await
+        .assert_head()
+        .title("La Perdrilaise — courses solidaires à Pipriac")
+        .has("og:image")
+        .has("description");
+}

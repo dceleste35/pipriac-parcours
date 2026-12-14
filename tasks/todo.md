@@ -30,8 +30,8 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 
 ## Step 5 — Finishing
 
-- [ ] Head metadata, 404, image weight, accessibility, 390 px check
-- [ ] CI adjusted, README
+- [x] Head metadata rendered by the server, French error pages, sharing image and icons, readable text on race colours, every page checked at 390 px
+- [x] CI actions pinned, README, project notes in AGENTS.md
 
 ## Open points for the association
 
@@ -40,3 +40,11 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 - Transparent versions of the logos
 - The amount given to the Téléthon
 - Hosting (Laravel Cloud or a VPS)
+
+## Review
+
+- 67 tests pass (`cargo test`); `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `npm run types:check`, `npm run check` and `npm run build` are clean.
+- Checked in a browser: every public and admin page at 390 px and 1440 px, sign-in, adding a programme entry from the admin and seeing it on the public page, the 3D map and its fly-through.
+- The 3D map was checked with a synthetic loop around Pipriac attached to the Color Run in the local database only. The real 5 km and 10 km GPX files are still to come.
+- Not checked in a browser: file uploads through the admin forms (covered by feature tests), and the site on a real phone.
+- Albums link to hosted photos and carry a cover; photos uploaded inside an album are not built.

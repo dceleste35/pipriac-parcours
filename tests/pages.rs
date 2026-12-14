@@ -62,3 +62,30 @@ async fn the_registration_page_lists_the_races(app: Application) -> laravel::Res
 async fn an_unknown_association_page_is_not_found(app: Application) {
     app.get("/association/tresorerie").await.assert_not_found();
 }
+
+#[laravel::test]
+async fn a_page_is_titled_and_described_by_what_the_association_wrote(app: Application) -> laravel::Result<()> {
+    create!(Page::factory().in_slot(PageSlot::Telethon) {
+        title: "Téléthon",
+        intro: "Courons pour la bonne cause.",
+    })
+    .await?;
+
+    app.get("/telethon")
+        .await
+        .assert_head()
+        .title("Téléthon · La Perdrilaise")
+        .meta("description", "Courons pour la bonne cause.");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unknown_address_gets_a_french_not_found_page(app: Application) {
+    app.get("/marathon-des-sables")
+        .await
+        .assert_not_found()
+        .assert_head()
+        .title("Page introuvable · La Perdrilaise")
+        .has("robots");
+}

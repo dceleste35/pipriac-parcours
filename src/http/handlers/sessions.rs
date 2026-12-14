@@ -1,5 +1,6 @@
 use laravel::auth::Auth;
 use laravel::hash::Password;
+use laravel::head::{self, Head};
 use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
@@ -25,6 +26,8 @@ pub struct Login {
 
 #[laravel::auth::page(login)]
 pub async fn create() -> Page {
+    head::merge(Head::new().title("Connexion").hidden_from_robots());
+
     inertia::render("Auth/Login", ())
 }
 
