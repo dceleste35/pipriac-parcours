@@ -33,46 +33,36 @@ export default function Registration({ page, races }: Props) {
             <section className="mx-auto max-w-7xl px-5 pt-12 pb-12 lg:px-8">
                 <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                     {races.map((race) => (
-                        <li
-                            key={race.slug}
-                            style={{ '--race': race.color, '--on-race': readableOn(race.color) } as CSSProperties}
-                            className="flex flex-col bg-(--race) text-(--on-race)"
-                        >
-                            <div className="flex items-start gap-4 p-5 pb-0">
-                                {race.logo_url && (
-                                    <img
-                                        src={race.logo_url}
-                                        alt=""
-                                        loading="lazy"
-                                        className="h-24 w-19 shrink-0 -rotate-3 bg-white object-contain p-1"
-                                    />
-                                )}
-                                <div className="flex flex-col gap-1">
-                                    <h2 className="display text-4xl">{race.name}</h2>
-                                    {race.distance_km !== null && (
-                                        <p className="display text-2xl">{formatDistance(race.distance_km)} km</p>
+                        <li key={race.slug}>
+                            <Link
+                                href={`/courses/${race.slug}`}
+                                style={{ '--race': race.color, '--on-race': readableOn(race.color) } as CSSProperties}
+                                className="group flex h-full flex-col bg-(--race) text-(--on-race) transition-transform hover:-translate-y-1"
+                            >
+                                <div className="flex items-start gap-4 p-5 pb-0">
+                                    {race.logo_url && (
+                                        <img
+                                            src={race.logo_url}
+                                            alt=""
+                                            loading="lazy"
+                                            className="h-24 w-19 shrink-0 -rotate-3 bg-white object-contain p-1 transition-transform group-hover:rotate-0"
+                                        />
                                     )}
-                                    {scheduled && <p className="text-lg">{formatSchedule(race)}</p>}
-                                    {priced && <p className="text-lg">{race.price ?? 'Tarif à confirmer'}</p>}
+                                    <div className="flex flex-col gap-1">
+                                        <h2 className="display text-4xl">{race.name}</h2>
+                                        {race.distance_km !== null && (
+                                            <p className="display text-2xl">{formatDistance(race.distance_km)} km</p>
+                                        )}
+                                        {scheduled && <p className="text-lg">{formatSchedule(race)}</p>}
+                                        {priced && <p className="text-lg">{race.price ?? 'Tarif à confirmer'}</p>}
+                                    </div>
                                 </div>
-                            </div>
-                            <p className="grow px-5 pt-4 text-lg">{race.tagline}</p>
-                            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 p-5">
-                                <ButtonLink
-                                    href={race.registration_url ?? site.registration_url}
-                                    variant="light"
-                                    className="min-h-11 px-5 py-2 text-lg"
-                                >
-                                    S’inscrire
-                                    <ArrowRightIcon />
-                                </ButtonLink>
-                                <Link
-                                    href={`/courses/${race.slug}`}
-                                    className="eyebrow inline-flex min-h-11 items-center text-sm underline underline-offset-4"
-                                >
+                                <p className="grow px-5 pt-4 text-lg">{race.tagline}</p>
+                                <span className="eyebrow inline-flex min-h-11 items-center gap-2 p-5">
                                     Voir la course
-                                </Link>
-                            </div>
+                                    <ArrowRightIcon className="transition-transform group-hover:translate-x-1" />
+                                </span>
+                            </Link>
                         </li>
                     ))}
                 </ul>
