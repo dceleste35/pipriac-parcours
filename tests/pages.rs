@@ -45,7 +45,14 @@ async fn the_telethon_page_renders(app: Application) {
 
 #[laravel::test]
 async fn the_registration_page_lists_the_races(app: Application) -> laravel::Result<()> {
-    create!(app::models::Race::factory() { name: "10 km", price: "11 €" }).await?;
+    create!(app::models::Race::factory() {
+        name: "10 km",
+        price: "11 €",
+        registration_url: "https://www.klikego.com/inscription/10-km",
+        position: 1,
+    })
+    .await?;
+    create!(app::models::Race::factory() { name: "Trail", position: 2 }).await?;
 
     app.get("/inscription")
         .await
@@ -53,7 +60,10 @@ async fn the_registration_page_lists_the_races(app: Application) -> laravel::Res
         .assert_inertia()
         .component("Registration")
         .equals("page.title", "Inscription")
-        .equals("races.0.price", "11 €");
+        .equals("races.0.price", "11 €")
+        // A race with its own sign-up page says so; the others fall back on the event's.
+        .equals("races.0.registration_url", "https://www.klikego.com/inscription/10-km")
+        .equals("races.1.registration_url", json!(null));
 
     Ok(())
 }

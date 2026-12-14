@@ -28,6 +28,8 @@ export interface RaceSummary {
     price: string | null;
     color: string;
     logo_url: string | null;
+    /** The race's own sign-up page, when it has one apart from the event's. */
+    registration_url: string | null;
     position: number;
 }
 
@@ -70,7 +72,6 @@ export interface RunnerCourse {
 export interface RaceDetail extends RaceSummary {
     description: string;
     record: string | null;
-    registration_url: string | null;
     gpx_url: string | null;
     course: Course | null;
 }

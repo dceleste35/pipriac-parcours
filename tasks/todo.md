@@ -63,6 +63,7 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] "To be confirmed" said once per page instead of on every line (race page, registration list)
 - [x] End of the run (2026-12-14): the footer's slanted red edge rides up over the night scene and the finish arch, with nothing in between. A fade to black followed by the figures as race bibs was tried first and dropped on review: the figures are gone from the home page
 - [x] Race page reordered (2026-12-14): the course and its figures (distance, climb, record) come right under the banner, the description and practical details after; on a phone a sign-up bar follows the reader down the page and lets go before the footer
+- [x] Registration page as cards (2026-12-14): one per race in its colour, with logo, distance, tagline, a sign-up button and a link to the race; the button uses the race's own sign-up page when it has one (`registration_url` moved to the race summary), the event's otherwise
 
 ## Open points for the association
 

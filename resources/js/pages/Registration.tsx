@@ -7,6 +7,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Prose } from '../components/Prose';
 import { formatDistance, formatSchedule } from '../components/RaceCard';
 import { SiteLayout } from '../layouts/SiteLayout';
+import { readableOn } from '../lib/colors';
 import type { PageContent, RaceSummary, SharedProps } from '../types';
 
 interface Props {
@@ -30,29 +31,53 @@ export default function Registration({ page, races }: Props) {
             </PageHeader>
 
             <section className="mx-auto max-w-7xl px-5 pt-12 pb-12 lg:px-8">
-                <ul className="border-t border-ink-line">
+                <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                     {races.map((race) => (
-                        <li key={race.slug} className="border-b border-ink-line">
-                            <Link
-                                href={`/courses/${race.slug}`}
-                                style={{ '--race': race.color } as CSSProperties}
-                                className="group grid items-center gap-x-6 gap-y-1 py-5 sm:grid-cols-[1rem_1.2fr_1fr_auto_auto]"
-                            >
-                                <span aria-hidden="true" className="hidden h-12 w-3 bg-(--race) sm:block" />
-                                <span className="display text-4xl group-hover:text-brand-bright">{race.name}</span>
-                                <span className="text-lg text-paper-dim">{scheduled ? formatSchedule(race) : ''}</span>
-                                <span className="display text-3xl">
-                                    {race.distance_km !== null ? `${formatDistance(race.distance_km)} km` : ''}
-                                </span>
-                                <span className="text-lg sm:min-w-28 sm:text-right">
-                                    {priced ? (race.price ?? 'Tarif à confirmer') : ''}
-                                </span>
-                            </Link>
+                        <li
+                            key={race.slug}
+                            style={{ '--race': race.color, '--on-race': readableOn(race.color) } as CSSProperties}
+                            className="flex flex-col bg-(--race) text-(--on-race)"
+                        >
+                            <div className="flex items-start gap-4 p-5 pb-0">
+                                {race.logo_url && (
+                                    <img
+                                        src={race.logo_url}
+                                        alt=""
+                                        loading="lazy"
+                                        className="h-24 w-19 shrink-0 -rotate-3 bg-white object-contain p-1"
+                                    />
+                                )}
+                                <div className="flex flex-col gap-1">
+                                    <h2 className="display text-4xl">{race.name}</h2>
+                                    {race.distance_km !== null && (
+                                        <p className="display text-2xl">{formatDistance(race.distance_km)} km</p>
+                                    )}
+                                    {scheduled && <p className="text-lg">{formatSchedule(race)}</p>}
+                                    {priced && <p className="text-lg">{race.price ?? 'Tarif à confirmer'}</p>}
+                                </div>
+                            </div>
+                            <p className="grow px-5 pt-4 text-lg">{race.tagline}</p>
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 p-5">
+                                <ButtonLink
+                                    href={race.registration_url ?? site.registration_url}
+                                    variant="light"
+                                    className="min-h-11 px-5 py-2 text-lg"
+                                >
+                                    S’inscrire
+                                    <ArrowRightIcon />
+                                </ButtonLink>
+                                <Link
+                                    href={`/courses/${race.slug}`}
+                                    className="eyebrow inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                                >
+                                    Voir la course
+                                </Link>
+                            </div>
                         </li>
                     ))}
                 </ul>
                 {!(scheduled && priced) && (
-                    <p className="mt-5 text-lg text-paper-dim">
+                    <p className="mt-6 text-lg text-paper-dim">
                         {!scheduled && !priced
                             ? 'Jours, horaires et tarifs à confirmer.'
                             : scheduled

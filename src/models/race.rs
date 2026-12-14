@@ -47,6 +47,7 @@ impl Race {
             price: self.price.clone(),
             color: self.color.clone(),
             logo_url: media::url(self.logo_path.as_deref()).await?,
+            registration_url: self.registration_url.clone(),
             position: self.position,
         })
     }
@@ -88,7 +89,6 @@ impl Race {
             summary: self.summary().await?,
             description: self.description.clone(),
             record: self.record.clone(),
-            registration_url: self.registration_url.clone(),
             gpx_url: media::url(self.gpx_path.as_deref()).await?,
             course: self.course.clone(),
         })
@@ -115,6 +115,8 @@ pub struct RaceSummary {
     pub price: Option<String>,
     pub color: String,
     pub logo_url: Option<String>,
+    /// The race's own sign-up page, when it has one apart from the event's.
+    pub registration_url: Option<String>,
     pub position: i32,
 }
 
@@ -125,7 +127,6 @@ pub struct RaceDetail {
     pub summary: RaceSummary,
     pub description: String,
     pub record: Option<String>,
-    pub registration_url: Option<String>,
     pub gpx_url: Option<String>,
     pub course: Option<Course>,
 }
