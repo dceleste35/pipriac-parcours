@@ -1,0 +1,49 @@
+use app::models::Race;
+use app::support::Course;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn a_race_has_its_own_page(app: Application) -> laravel::Result<()> {
+    create!(Race::factory() {
+        slug: "color-run",
+        name: "Color Run",
+        distance_km: 5.0,
+        record: "17’30",
+    })
+    .await?;
+    create!(Race::factory() { name: "10 km" }).await?;
+
+    app.get("/courses/color-run")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Races/Show")
+        .equals("race.name", "Color Run")
+        .equals("race.distance_km", 5.0)
+        .equals("race.record", "17’30")
+        .equals("race.course", json!(null))
+        .has_count("others", 1)
+        .equals("others.0.name", "10 km");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_race_page_carries_its_course(app: Application) -> laravel::Result<()> {
+    let course = Course::from_gpx(include_str!("fixtures/short-loop.gpx")).expect("the fixture is valid GPX");
+    create!(Race::factory() { slug: "10-km", course: (course.clone()) }).await?;
+
+    app.get("/courses/10-km")
+        .await
+        .assert_inertia()
+        .equals("race.course.distance_km", course.distance_km)
+        .has_count("race.course.track", course.track.len());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unknown_race_is_not_found(app: Application) {
+    app.get("/courses/marathon").await.assert_not_found();
+}

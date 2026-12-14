@@ -1,0 +1,82 @@
+export interface SiteProps {
+    registration_url: string;
+    instagram_url: string;
+    /** ISO date of the next edition, e.g. `2027-04-03`. */
+    event_date: string;
+    event_place: string;
+    edition: number;
+}
+
+export interface SharedProps {
+    name: string;
+    status: string | null;
+    site: SiteProps;
+    [key: string]: unknown;
+}
+
+export type Day = 'saturday' | 'sunday';
+
+export const DAY_LABELS: Record<Day, string> = { saturday: 'Samedi', sunday: 'Dimanche' };
+
+export interface RaceSummary {
+    slug: string;
+    name: string;
+    tagline: string;
+    distance_km: number | null;
+    day: Day | null;
+    start_time: string | null;
+    price: string | null;
+    color: string;
+    logo_url: string | null;
+}
+
+export interface PartnerSummary {
+    id: number;
+    name: string;
+    url: string | null;
+    logo_url: string | null;
+    description: string | null;
+}
+
+/** A point of a course: longitude, latitude, elevation in metres. */
+export type TrackPoint = [number, number, number];
+
+export interface Course {
+    distance_km: number;
+    elevation_gain_m: number;
+    elevation_loss_m: number;
+    min_elevation_m: number;
+    max_elevation_m: number;
+    track: TrackPoint[];
+}
+
+export interface RaceDetail extends RaceSummary {
+    description: string;
+    record: string | null;
+    registration_url: string | null;
+    course: Course | null;
+}
+
+export interface ProgramEntry {
+    id: number;
+    starts_at: string;
+    title: string;
+    description: string | null;
+    race: Pick<RaceSummary, 'slug' | 'name' | 'color'> | null;
+}
+
+export interface PageContent {
+    slug: string;
+    title: string;
+    intro: string | null;
+    body: string;
+}
+
+export interface AlbumSummary {
+    id: number;
+    title: string;
+    year: number;
+    url: string | null;
+    cover_url: string | null;
+    credit: string | null;
+}

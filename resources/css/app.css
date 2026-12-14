@@ -7,8 +7,69 @@
 @source not '../../target';
 
 @theme {
-    --font-sans:
-        'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
-    --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+    --font-sans: 'Barlow', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+    --font-display: 'Barlow Condensed', 'Arial Narrow', ui-sans-serif, system-ui, sans-serif;
+
+    --color-ink: #0d0d0f;
+    --color-ink-soft: #17171b;
+    --color-ink-line: #2a2a31;
+    --color-paper: #f6f3ee;
+    --color-paper-dim: #b9b4ab;
+    --color-brand: #9c0e0e;
+    --color-brand-deep: #7a0a0a;
+    --color-brand-bright: #ff5a4d;
+    --color-telethon: #6d0c8b;
+    --color-telethon-sun: #f8d715;
+}
+
+@layer base {
+    html {
+        scroll-behavior: smooth;
+    }
+
+    :focus-visible {
+        outline: 3px solid var(--color-brand-bright);
+        outline-offset: 3px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        html {
+            scroll-behavior: auto;
+        }
+
+        *,
+        *::before,
+        *::after {
+            animation-duration: 0.01ms !important;
+            transition-duration: 0.01ms !important;
+        }
+    }
+}
+
+/* The tilted band comes straight from the race logos, where the name sits on a slanted white strip. */
+@utility band {
+    display: inline-block;
+    padding: 0.12em 0.5em 0.16em;
+    font-family: var(--font-display);
+    font-weight: 800;
+    line-height: 0.95;
+    text-transform: uppercase;
+    transform: rotate(-4deg);
+    transform-origin: left center;
+}
+
+@utility display {
+    font-family: var(--font-display);
+    font-weight: 800;
+    line-height: 0.92;
+    letter-spacing: -0.005em;
+    text-transform: uppercase;
+}
+
+@utility eyebrow {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 0.95rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
 }

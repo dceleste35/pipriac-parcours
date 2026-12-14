@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="perdrilaise tests" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Short loop</name>
+    <trkseg>
+      <trkpt lat="47.8090" lon="-1.9460"><ele>52</ele></trkpt>
+      <trkpt lat="47.8110" lon="-1.9440"><ele>56</ele></trkpt>
+      <trkpt lat="47.8120" lon="-1.9480"><ele>61</ele></trkpt>
+      <trkpt lat="47.8100" lon="-1.9500"><ele>55</ele></trkpt>
+      <trkpt lat="47.8090" lon="-1.9460"><ele>52</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
