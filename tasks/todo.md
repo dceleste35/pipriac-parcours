@@ -42,6 +42,7 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] Three.js scene: terrain, path, firs, arches, stop props, sky from day to night, headlamp
 - [x] Restyled after review (2026-12-14, "too basic, looks childish"): dark cinematic direction chosen by Dan. Muted palette, tall layered firs in a dense forest, three planes of ridges, mist, cast shadows, filmic tone mapping, halos, vignette and grain; lanterns replace the heart, clouds are gone
 - [x] Ground made realistic on request (2026-12-14): smooth, textured soil whose colour drifts between moss, earth and needle litter, a gravel path with ruts and ragged edges, tufts of grass and stones along it
+- [x] Props rebuilt on request (2026-12-14): smooth inflatable arches printed with the event's name, guyed and weighted, with a timing mat and crowd barriers; feather flags carrying each race's name; hanging storm lanterns; a refreshment stand with its sign, table, urns, cups and oranges, lit by a lamp
 - [x] `RunnerView` shell: classic and immersive modes, sticky scene, panels in flow, stage rail, skip link
 - [x] Home sections turned into stages; figures and partners stay below; the countdown moved to the registration stage
 - [x] Fallbacks (no WebGL, reduced motion), keyboard pass, off-screen pause
@@ -74,3 +75,4 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - The procedural path was checked by building the scene without an outline on a scratch canvas, not by emptying the database.
 - Not checked: a real phone (frame rate, the address bar resizing the viewport), a screen reader, and a looped course in the browser (the loop case is covered by the path tests only: the longest local course is point to point).
 - After the ground rework: start, races, volunteers (390 px) and finish stops looked at again, console free of errors. The textures are drawn in code at load, so nothing new is downloaded. Not measured: frame rate on a phone, now that the path's sides carry several thousand tufts.
+- After the props rework: start, races, solidarity, volunteers and finish looked at again at 1440 px, races and volunteers at 390 px. The flags now take the races' names as well as their colours from the database.

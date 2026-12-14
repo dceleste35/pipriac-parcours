@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import type { RunnerScene, StageProp } from '../lib/runner/scene';
+import type { RaceFlag, RunnerScene, StageProp } from '../lib/runner/scene';
 import { presenceAt, progressAt } from '../lib/runner/timeline';
 import type { Hold } from '../lib/runner/timeline';
 import type { RunnerCourse } from '../types';
@@ -21,8 +21,8 @@ interface Props {
     stages: RunnerStage[];
     /** The course the path follows. Without one the run takes a made-up path. */
     course: RunnerCourse | null;
-    /** One flag per colour lines the path at the stage whose prop is `flags`. */
-    flagColors: string[];
+    /** The races whose flags line the path at the stage whose prop is `flags`. */
+    flags: RaceFlag[];
     /** Id of what follows the run on the page, for those who would rather skip it. */
     skipTo: string;
 }
@@ -38,7 +38,7 @@ export function useImmersive() {
  * A run through a low-poly landscape, driven by scroll, that stops at each stage. Without WebGL, or when the
  * visitor asked for less motion, the stages are simply the sections of the page, one after the other.
  */
-export function RunnerView({ stages, course, flagColors, skipTo }: Props) {
+export function RunnerView({ stages, course, flags, skipTo }: Props) {
     const [immersive, setImmersive] = useState(false);
     const failed = useRef(false);
 
@@ -70,7 +70,7 @@ export function RunnerView({ stages, course, flagColors, skipTo }: Props) {
             <Run
                 stages={stages}
                 course={course}
-                flagColors={flagColors}
+                flags={flags}
                 skipTo={skipTo}
                 onFailure={() => {
                     failed.current = true;
@@ -86,7 +86,7 @@ const RESPONSE = 7;
 /** Closer than this to where scroll says it should be, in stages, the camera is there. */
 const SETTLED = 0.0004;
 
-function Run({ stages, course, flagColors, skipTo, onFailure }: Props & { onFailure: () => void }) {
+function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: () => void }) {
     const rootRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const rulerRef = useRef<HTMLDivElement>(null);
@@ -96,7 +96,7 @@ function Run({ stages, course, flagColors, skipTo, onFailure }: Props & { onFail
 
     // The scene only depends on what these hold, not on the arrays the page rebuilds at each render.
     const props = stages.map((stage) => stage.prop ?? '').join(',');
-    const colors = flagColors.join(',');
+    const flown = JSON.stringify(flags.map((flag) => [flag.name, flag.color]));
 
     useEffect(() => {
         failRef.current = onFailure;
@@ -248,7 +248,7 @@ function Run({ stages, course, flagColors, skipTo, onFailure }: Props & { onFail
                     canvas,
                     outline: course?.outline ?? null,
                     props: props.split(',').map((prop) => (prop === '' ? null : (prop as StageProp))),
-                    flagColors: colors === '' ? [] : colors.split(','),
+                    flags: (JSON.parse(flown) as [string, string][]).map(([name, color]) => ({ name, color })),
                     labels: { start: 'Départ', finish: 'Arrivée', loop: 'Départ · Arrivée' },
                 }),
             )
@@ -280,7 +280,7 @@ function Run({ stages, course, flagColors, skipTo, onFailure }: Props & { onFail
             canvas.removeEventListener('webglcontextlost', fail);
             scene?.dispose();
         };
-    }, [course, props, colors]);
+    }, [course, props, flown]);
 
     return (
         <div ref={rootRef} className="relative isolate">

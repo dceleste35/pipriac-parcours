@@ -24,13 +24,12 @@ import {
     buildProp,
     buildTrack,
     buildUndergrowth,
-    facetedMaterial,
 } from './scenery';
-import type { StageProp } from './scenery';
+import type { RaceFlag, StageProp } from './scenery';
 import { buildSky } from './sky';
 import { ease } from './timeline';
 
-export type { StageProp };
+export type { RaceFlag, StageProp };
 
 export interface RunnerSceneOptions {
     canvas: HTMLCanvasElement;
@@ -38,8 +37,8 @@ export interface RunnerSceneOptions {
     outline: OutlinePoint[] | null;
     /** What stands beside the path at each stage's stop, in stage order. */
     props: (StageProp | null)[];
-    /** The colours of the flags that line the path at the `flags` stop. */
-    flagColors: string[];
+    /** The races whose flags line the path at the `flags` stop. */
+    flags: RaceFlag[];
     labels: { start: string; finish: string; loop: string };
 }
 
@@ -65,7 +64,7 @@ export async function createRunnerScene({
     canvas,
     outline,
     props,
-    flagColors,
+    flags,
     labels,
 }: RunnerSceneOptions): Promise<RunnerScene> {
     // The arches' banners are drawn in the site's display face: worth a short wait, not a long one.
@@ -78,7 +77,6 @@ export async function createRunnerScene({
     const scene = new Scene();
     const camera = new PerspectiveCamera(58, 1, 0.3, 2400);
     const path = outline && outline.length > 1 ? pathFromOutline(outline) : proceduralPath();
-    const material = facetedMaterial();
 
     const [first, last] = [path.start - BEFORE_LINE.start, path.finish - BEFORE_LINE.finish];
     const legs = Math.max(props.length - 1, 1);
@@ -118,7 +116,7 @@ export async function createRunnerScene({
 
     props.forEach((kind, stage) => {
         if (kind) {
-            const prop = buildProp(kind, path, stops[stage], flagColors, material);
+            const prop = buildProp(kind, path, stops[stage], flags);
 
             scene.add(prop.group);
             clearings.push(...prop.clearings);
@@ -140,11 +138,8 @@ export async function createRunnerScene({
     }
 
     const arches = path.loop
-        ? [buildArch(path, path.start, labels.loop, true, material)]
-        : [
-              buildArch(path, path.start, labels.start, false, material),
-              buildArch(path, path.finish, labels.finish, true, material),
-          ];
+        ? [buildArch(path, path.start, labels.loop, true)]
+        : [buildArch(path, path.start, labels.start, false), buildArch(path, path.finish, labels.finish, true)];
     const [ridges, mist] = [buildRidges(ground), buildMist(path, ground)];
 
     scene.add(

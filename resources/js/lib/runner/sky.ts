@@ -95,7 +95,7 @@ const DAY: Moment[] = [
         sunHeight: -3,
         skylight: '#584774',
         groundlight: '#14111e',
-        ambient: 0.85,
+        ambient: 1.15,
         moonlight: 0.05,
         stars: 0.35,
         headlamp: 0.25,

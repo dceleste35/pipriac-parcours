@@ -4,7 +4,13 @@ import {
     Sprite,
     SpriteMaterial,
     BoxGeometry,
+    CatmullRomCurve3,
+    Quaternion,
     RepeatWrapping,
+    Shape,
+    ShapeGeometry,
+    TubeGeometry,
+    Vector3,
     BufferAttribute,
     BufferGeometry,
     CanvasTexture,
@@ -23,11 +29,11 @@ import {
     PlaneGeometry,
     PointLight,
     SRGBColorSpace,
-    TorusGeometry,
 } from 'three';
 import type { ColorRepresentation, Material } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { readableOn } from '../colors';
 import { ease } from './timeline';
 import { beside, forwardAt, pathFinder, pointAt } from './path';
 import type { PathSide, RunnerPath, Vec3 } from './path';
@@ -72,11 +78,6 @@ const TUFT_CELL = 0.7;
 const TREE_CELL = 5;
 /** No tree closer to the path than this, so props and the runner have room. */
 const TREE_CLEARANCE = 6.2;
-
-/** One material for everything that is lit: faceted, coloured per vertex. */
-export function facetedMaterial() {
-    return new MeshLambertMaterial({ vertexColors: true, flatShading: true });
-}
 
 export interface Ground {
     mesh: Mesh;
@@ -487,69 +488,114 @@ export interface Arch {
     light: PointLight | null;
 }
 
-/** An inflatable arch across the path at `distance`, its banner facing the runners who come to it. */
-export function buildArch(path: RunnerPath, distance: number, label: string, lit: boolean, material: Material): Arch {
-    const [radius, tube, leg] = [3.6, 0.52, 1.5];
-    const parts = [
-        part(new TorusGeometry(radius, tube, 6, 10, Math.PI), PALETTE.brand, new Matrix4().makeTranslation(0, leg, 0)),
+/**
+ * An inflatable arch across the path at `distance`, as at a real start line: guyed and weighted, a timing mat
+ * under it, barriers leading up to it, and its banner facing the runners who come to it.
+ */
+export function buildArch(path: RunnerPath, distance: number, label: string, lit: boolean): Arch {
+    const [radius, tube, leg] = [3.7, 0.55, 1.7];
+    const spine: Vector3[] = [new Vector3(radius, 0, 0), new Vector3(radius, leg * 0.5, 0)];
+
+    for (let step = 0; step <= 14; step++) {
+        const turn = (step / 14) * Math.PI;
+
+        spine.push(new Vector3(Math.cos(turn) * radius, leg + Math.sin(turn) * radius, 0));
+    }
+
+    spine.push(new Vector3(-radius, leg * 0.5, 0), new Vector3(-radius, 0, 0));
+
+    const skin = archSkin();
+    const body = new Mesh(
+        new TubeGeometry(new CatmullRomCurve3(spine, false, 'catmullrom', 0.15), 72, tube, 16),
+        new MeshLambertMaterial({ map: skin, bumpMap: skin, bumpScale: 1.5 }),
+    );
+    const fittings: BufferGeometry[] = [
+        part(new BoxGeometry(radius * 2 - 0.4, 0.03, 1.1), '#1b1b1f', new Matrix4().makeTranslation(0, 0.02, 0), false),
     ];
 
     for (const side of [-1, 1]) {
-        parts.push(
+        // A weight at each foot, and two guy ropes from the shoulder down to their pegs.
+        fittings.push(
             part(
-                new CylinderGeometry(tube, tube, leg, 6),
-                PALETTE.brand,
-                new Matrix4().makeTranslation(side * radius, leg / 2, 0),
+                new CylinderGeometry(0.85, 0.95, 0.3, 14),
+                '#26262b',
+                new Matrix4().makeTranslation(side * radius, 0.15, 0),
+                false,
             ),
-            part(new BoxGeometry(1.7, 0.3, 1.7), PALETTE.paper, new Matrix4().makeTranslation(side * radius, 0.15, 0)),
         );
+
+        for (const end of [-1, 1]) {
+            fittings.push(
+                strut(
+                    [side * (radius + 0.2), leg + radius * 0.55, 0],
+                    [side * (radius + 2.4), 0, end * 3],
+                    0.018,
+                    '#d8d2c4',
+                ),
+                part(
+                    new CylinderGeometry(0.03, 0.02, 0.35, 5),
+                    '#3a3a40',
+                    new Matrix4().makeTranslation(side * (radius + 2.4), 0.12, end * 3),
+                    false,
+                ),
+            );
+        }
+
+        for (let panel = 0; panel < 3; panel++) {
+            fittings.push(
+                barrier(
+                    new Matrix4()
+                        .makeTranslation(side * (radius - 0.55), 0, -2.3 - panel * 2.55)
+                        .multiply(new Matrix4().makeRotationY(Math.PI / 2)),
+                ),
+            );
+        }
     }
 
     const group = new Group();
     const banner = new Mesh(
-        new PlaneGeometry(4.6, 1.15),
-        new MeshLambertMaterial({ map: lettering(label), emissive: '#ffffff', emissiveIntensity: 0.25 }),
+        new PlaneGeometry(4.7, 1.15),
+        new MeshLambertMaterial({
+            map: lettering(label, PALETTE.ink, PALETTE.paper),
+            emissive: '#ffffff',
+            emissiveIntensity: 0.25,
+        }),
     );
 
     banner.material.emissiveMap = banner.material.map;
-    banner.position.set(0, leg + radius + 0.1, -tube - 0.06);
+    banner.position.set(0, leg + radius + 0.15, -tube - 0.07);
     banner.rotation.y = Math.PI;
-    group.add(new Mesh(mergeGeometries(parts), material), banner);
+    group.add(body, new Mesh(mergeGeometries(fittings), roundedMaterial()), banner);
 
     let bulbs: MeshBasicMaterial | null = null;
     let light: PointLight | null = null;
+    let halo: SpriteMaterial | null = null;
 
     if (lit) {
         const string: BufferGeometry[] = [];
 
-        for (let index = 0; index <= 12; index++) {
-            const turn = (index / 12) * Math.PI;
+        for (let index = 0; index <= 16; index++) {
+            const turn = (index / 16) * Math.PI;
 
             string.push(
-                new IcosahedronGeometry(0.11, 0).applyMatrix4(
+                new IcosahedronGeometry(0.09, 1).applyMatrix4(
                     new Matrix4().makeTranslation(
-                        Math.cos(turn) * (radius - tube - 0.12),
-                        leg + Math.sin(turn) * (radius - tube - 0.12),
-                        -0.2,
+                        Math.cos(turn) * (radius - tube - 0.1),
+                        leg + Math.sin(turn) * (radius - tube - 0.1),
+                        -0.15,
                     ),
                 ),
             );
         }
 
-        bulbs = new MeshBasicMaterial({ color: PALETTE.bulb, fog: false });
-        light = new PointLight(PALETTE.bulb, 0, 30, 1.6);
-        light.position.set(0, 3.2, -2.4);
-        group.add(new Mesh(mergeGeometries(string), bulbs), light);
-    }
-
-    let halo: SpriteMaterial | null = null;
-
-    if (lit) {
         const around = glow(PALETTE.bulb, 15);
 
         around.position.set(0, leg + radius * 0.55, -0.4);
         halo = around.material;
-        group.add(around);
+        bulbs = new MeshBasicMaterial({ color: PALETTE.bulb, fog: false });
+        light = new PointLight(PALETTE.bulb, 0, 30, 1.6);
+        light.position.set(0, 3.2, -2.4);
+        group.add(new Mesh(mergeGeometries(string), bulbs), light, around);
     }
 
     group.traverse((child) => {
@@ -560,31 +606,42 @@ export function buildArch(path: RunnerPath, distance: number, label: string, lit
     return { group, banner: banner.material, halo, bulbs, light };
 }
 
+/** A race named on the flag that flies its colour. */
+export interface RaceFlag {
+    name: string;
+    color: string;
+}
+
 /** What stands beside the path a few metres past a stop, for the runner to look at while the stage holds. */
-export function buildProp(kind: StageProp, path: RunnerPath, stop: number, flagColors: string[], material: Material) {
+export function buildProp(kind: StageProp, path: RunnerPath, stop: number, flags: RaceFlag[]) {
     const group = new Group();
     const clearings: Vec3[] = [];
     const lights: SpriteMaterial[] = [];
     const lamps: PointLight[] = [];
+    const material = roundedMaterial();
 
     if (kind === 'flags') {
-        const colors = flagColors.length > 0 ? flagColors : [PALETTE.brand];
+        const flown = flags.length > 0 ? flags : [{ name: '', color: PALETTE.brand }];
 
-        colors.slice(0, 10).forEach((color, index) => {
-            const flag = new Mesh(featherFlag(color), material);
+        flown.slice(0, 10).forEach((flag, index) => {
+            const feather = featherFlag(flag, material);
 
-            place(flag, path, stop + 8 + index * 2.6, index % 2 === 0 ? 2.7 : -2.7);
-            group.add(flag);
+            place(feather, path, stop + 8 + index * 2.7, index % 2 === 0 ? 2.9 : -2.9);
+            // Each is planted a little differently, as by hand.
+            feather.rotation.y += (noise(index, 5) - 0.5) * 0.5;
+            feather.rotation.z = (noise(index, 6) - 0.5) * 0.06;
+            group.add(feather);
         });
     }
 
     if (kind === 'lanterns') {
-        for (let index = 0; index < 7; index++) {
-            const lantern = new Mesh(lanternOnAPost(), material);
-            const halo = glow(PALETTE.bulb, 2.6);
+        for (let index = 0; index < 8; index++) {
+            const lantern = hangingLantern(material);
+            const halo = glow(PALETTE.bulb, 2.4);
 
-            place(lantern, path, stop + 7 + index * 3.4, index % 2 === 0 ? 2.5 : -2.5);
-            halo.position.copy(lantern.position).setY(lantern.position.y + 1.25);
+            place(lantern, path, stop + 6.5 + index * 3.1, index % 2 === 0 ? 2.75 : -2.75);
+            lantern.rotation.y += (index % 2 === 0 ? Math.PI : 0) + (noise(index, 8) - 0.5) * 0.4;
+            halo.position.copy(lantern.position).setY(lantern.position.y + 1.32);
             lights.push(halo.material);
             group.add(lantern, halo);
         }
@@ -597,9 +654,19 @@ export function buildProp(kind: StageProp, path: RunnerPath, stop: number, flagC
     }
 
     if (kind === 'refreshments') {
-        const table = new Mesh(refreshmentStand(), material);
+        const table = refreshmentStand(material);
 
-        stand(table, path, stop, 13, 5.2, 4.4);
+        stand(table, path, stop, 14, 4.3, 4.4);
+
+        // A lamp hung under the canopy: the stand is reached at dusk.
+        const lamp = new PointLight(PALETTE.bulb, 0, 14, 1.4);
+        const halo = glow(PALETTE.bulb, 1.6);
+
+        lamp.position.set(0, 2.05, 0);
+        halo.position.set(0, 2.1, 0);
+        table.add(lamp, halo);
+        lamps.push(lamp);
+        lights.push(halo.material);
         clearings.push([table.position.x, table.position.y, table.position.z]);
         group.add(table);
     }
@@ -673,93 +740,348 @@ function fir(tiers: number, radius: number, height: number) {
     return mergeGeometries(parts);
 }
 
-/** A tall banner on a pole, the kind that lines a race course. */
-function featherFlag(color: string) {
-    return mergeGeometries([
-        part(new CylinderGeometry(0.045, 0.045, 3.6, 5), PALETTE.paper, new Matrix4().makeTranslation(0, 1.8, 0)),
-        part(new BoxGeometry(0.46, 2.7, 0.04), color, new Matrix4().makeTranslation(0.27, 2.2, 0)),
-        part(new ConeGeometry(0.3, 0.12, 6), PALETTE.ink, new Matrix4().makeTranslation(0, 0.06, 0)),
+/** A feather flag in a race's colour, its name down the cloth, on a pole that bends under it. */
+function featherFlag(flag: RaceFlag, material: Material) {
+    const pole = new CatmullRomCurve3([
+        new Vector3(0, 0, 0),
+        new Vector3(0, 2.4, 0),
+        new Vector3(0.1, 3.5, 0),
+        new Vector3(0.36, 4.05, 0),
+        new Vector3(0.62, 4.12, 0),
     ]);
-}
+    const cloth = new Shape();
 
-/** A lantern on a short post, of the kind that marks a path at dusk. */
-function lanternOnAPost() {
-    return mergeGeometries([
-        part(new CylinderGeometry(0.035, 0.045, 1.05, 5), PALETTE.ink, new Matrix4().makeTranslation(0, 0.525, 0)),
-        part(new BoxGeometry(0.26, 0.34, 0.26), PALETTE.bulb, new Matrix4().makeTranslation(0, 1.25, 0)),
-        part(
-            new ConeGeometry(0.26, 0.16, 4),
-            PALETTE.ink,
-            new Matrix4().makeTranslation(0, 1.5, 0).multiply(new Matrix4().makeRotationY(Math.PI / 4)),
+    cloth.moveTo(0.02, 0.95);
+    cloth.lineTo(0.02, 2.4);
+    cloth.quadraticCurveTo(0.03, 3.6, 0.36, 4.03);
+    cloth.quadraticCurveTo(0.56, 4.14, 0.66, 4.05);
+    cloth.quadraticCurveTo(0.95, 3.3, 0.86, 2.2);
+    cloth.lineTo(0.78, 0.95);
+    cloth.closePath();
+
+    const sail = new ShapeGeometry(cloth, 6);
+    const position = sail.getAttribute('position');
+    const uv = sail.getAttribute('uv');
+
+    for (let index = 0; index < position.count; index++) {
+        // Mirrored, so the name reads the right way round from where the runners come.
+        uv.setXY(index, 1 - position.getX(index) / 0.95, (position.getY(index) - 0.95) / 3.2);
+    }
+
+    const group = new Group();
+
+    group.add(
+        new Mesh(
+            mergeGeometries([
+                part(new TubeGeometry(pole, 14, 0.022, 6), '#c9c9cc', undefined, false),
+                part(
+                    new CylinderGeometry(0.2, 0.24, 0.05, 12),
+                    '#26262b',
+                    new Matrix4().makeTranslation(0, 0.025, 0),
+                    false,
+                ),
+            ]),
+            material,
         ),
-    ]);
+        new Mesh(sail, new MeshLambertMaterial({ map: flagCloth(flag), side: DoubleSide })),
+    );
+
+    return group;
 }
 
-/** A canopy with a table of cups under it, as at a refreshment point. */
-function refreshmentStand() {
+/** A storm lantern hanging from a crook on a wooden stake. */
+function hangingLantern(material: Material) {
     const parts = [
+        part(new CylinderGeometry(0.035, 0.05, 1.75, 6), '#4a3a2a', new Matrix4().makeTranslation(0, 0.875, 0), false),
+        strut([0, 1.72, 0], [0.3, 1.8, 0], 0.014, '#2b2b30'),
+        strut([0.3, 1.8, 0], [0.3, 1.58, 0], 0.008, '#2b2b30'),
+        part(new CylinderGeometry(0.03, 0.11, 0.09, 10), '#2b2b30', new Matrix4().makeTranslation(0.3, 1.53, 0), false),
         part(
-            new ConeGeometry(2.5, 1.1, 4),
-            PALETTE.canvas,
-            new Matrix4().makeTranslation(0, 3.0, 0).multiply(new Matrix4().makeRotationY(Math.PI / 4)),
+            new CylinderGeometry(0.12, 0.12, 0.035, 10),
+            '#2b2b30',
+            new Matrix4().makeTranslation(0.3, 1.47, 0),
+            false,
         ),
-        part(new BoxGeometry(3.4, 0.32, 3.4), PALETTE.brand, new Matrix4().makeTranslation(0, 2.36, 0)),
-        part(new BoxGeometry(2.6, 0.08, 0.9), PALETTE.paper, new Matrix4().makeTranslation(-0.2, 0.86, 0)),
-        part(new CylinderGeometry(0.16, 0.16, 0.42, 6), '#3d7bd9', new Matrix4().makeTranslation(0.75, 1.11, 0.1)),
-        part(new CylinderGeometry(0.16, 0.16, 0.42, 6), '#3d7bd9', new Matrix4().makeTranslation(0.35, 1.11, -0.12)),
+        part(new CylinderGeometry(0.12, 0.1, 0.05, 10), '#2b2b30', new Matrix4().makeTranslation(0.3, 1.16, 0), false),
+    ];
+
+    for (let cage = 0; cage < 4; cage++) {
+        const turn = (cage / 4) * Math.PI * 2 + Math.PI / 4;
+        const [x, z] = [0.3 + Math.cos(turn) * 0.105, Math.sin(turn) * 0.105];
+
+        parts.push(strut([x, 1.18, z], [x, 1.46, z], 0.007, '#2b2b30'));
+    }
+
+    const group = new Group();
+    const flame = new Mesh(new CylinderGeometry(0.075, 0.085, 0.26, 10), new MeshBasicMaterial({ color: '#ffe2ad' }));
+
+    flame.position.set(0.3, 1.32, 0);
+    group.add(new Mesh(mergeGeometries(parts), material), flame);
+    // The halo and the light sit over the stake's foot: the lantern is turned so it hangs there.
+    group.children.forEach((child) => child.position.setX(child.position.x - 0.3));
+
+    return group;
+}
+
+/** A canopy over a trestle table of cups, water and oranges, with its sign: a refreshment point. */
+function refreshmentStand(material: Material) {
+    const [half, eave, peak] = [1.7, 2.25, 3.25];
+    const parts: BufferGeometry[] = [
+        part(
+            new ConeGeometry(half * 1.5, peak - eave, 4, 1, true),
+            PALETTE.canvas,
+            new Matrix4().makeTranslation(0, (peak + eave) / 2, 0).multiply(new Matrix4().makeRotationY(Math.PI / 4)),
+            false,
+        ),
+        // The table, its cloth down to the grass on the side the runners pass.
+        part(new BoxGeometry(0.85, 0.05, 2.7), '#e9e4d8', new Matrix4().makeTranslation(0.95, 0.82, 0), false),
+        part(new BoxGeometry(0.02, 0.8, 2.7), PALETTE.brand, new Matrix4().makeTranslation(1.37, 0.42, 0), false),
+        // Water: two urns with their taps, and packs of bottles under the table.
+        part(
+            new CylinderGeometry(0.17, 0.17, 0.42, 14),
+            '#3f78c9',
+            new Matrix4().makeTranslation(0.8, 1.06, -1.0),
+            false,
+        ),
+        part(
+            new CylinderGeometry(0.17, 0.17, 0.42, 14),
+            '#3f78c9',
+            new Matrix4().makeTranslation(0.8, 1.06, -0.55),
+            false,
+        ),
+        part(
+            new CylinderGeometry(0.18, 0.18, 0.04, 14),
+            '#e9e4d8',
+            new Matrix4().makeTranslation(0.8, 1.29, -1.0),
+            false,
+        ),
+        part(
+            new CylinderGeometry(0.18, 0.18, 0.04, 14),
+            '#e9e4d8',
+            new Matrix4().makeTranslation(0.8, 1.29, -0.55),
+            false,
+        ),
+        part(new BoxGeometry(0.5, 0.3, 0.75), '#9fc3e6', new Matrix4().makeTranslation(0.75, 0.15, 0.6), false),
+        part(new BoxGeometry(0.5, 0.3, 0.75), '#9fc3e6', new Matrix4().makeTranslation(0.75, 0.15, -0.3), false),
+        // A crate of oranges and a bin for the cups.
+        part(new BoxGeometry(0.5, 0.12, 0.42), '#8a6a44', new Matrix4().makeTranslation(0.9, 0.91, 1.0), false),
+        part(
+            new CylinderGeometry(0.26, 0.21, 0.62, 12, 1, true),
+            '#2f3338',
+            new Matrix4().makeTranslation(1.2, 0.31, -2.2),
+            false,
+        ),
     ];
 
     for (const [x, z] of [
-        [-1.6, -1.6],
-        [1.6, -1.6],
-        [-1.6, 1.6],
-        [1.6, 1.6],
+        [-half, -half],
+        [half, -half],
+        [-half, half],
+        [half, half],
     ]) {
         parts.push(
-            part(new CylinderGeometry(0.06, 0.06, 2.4, 5), PALETTE.paper, new Matrix4().makeTranslation(x, 1.2, z)),
+            strut([x, 0, z], [x, eave, z], 0.028, '#d9d9dc'),
+            strut([x, eave, z], [0, peak - 0.05, 0], 0.016, '#d9d9dc'),
         );
     }
 
-    for (const [x, z] of [
-        [-1.4, -0.4],
-        [1.0, -0.4],
-        [-1.4, 0.4],
-        [1.0, 0.4],
+    for (const [from, to] of [
+        [
+            [-half, -half],
+            [half, -half],
+        ],
+        [
+            [half, -half],
+            [half, half],
+        ],
+        [
+            [half, half],
+            [-half, half],
+        ],
+        [
+            [-half, half],
+            [-half, -half],
+        ],
     ]) {
         parts.push(
-            part(new CylinderGeometry(0.04, 0.04, 0.84, 4), PALETTE.ink, new Matrix4().makeTranslation(x, 0.42, z)),
-        );
-    }
-
-    for (let cup = 0; cup < 10; cup++) {
-        parts.push(
+            strut([from[0], eave, from[1]], [to[0], eave, to[1]], 0.02, '#d9d9dc'),
+            // The valance that hangs from the eave on each side.
             part(
-                new CylinderGeometry(0.06, 0.045, 0.13, 5),
-                cup % 3 === 0 ? PALETTE.brandBright : PALETTE.paper,
-                new Matrix4().makeTranslation(-1.3 + (cup % 5) * 0.32, 0.97, cup < 5 ? -0.2 : 0.2),
+                new BoxGeometry(Math.abs(to[0] - from[0]) + Math.abs(to[1] - from[1]) + 0.04, 0.34, 0.02),
+                PALETTE.canvas,
+                new Matrix4()
+                    .makeTranslation((from[0] + to[0]) / 2, eave - 0.14, (from[1] + to[1]) / 2)
+                    .multiply(new Matrix4().makeRotationY(from[0] === to[0] ? Math.PI / 2 : 0)),
+                false,
             ),
         );
     }
 
-    return mergeGeometries(parts);
+    for (const [x, z] of [
+        [0.6, -1.25],
+        [1.3, -1.25],
+        [0.6, 1.25],
+        [1.3, 1.25],
+    ]) {
+        parts.push(strut([x, 0, z], [x, 0.8, z], 0.02, '#8d9299'));
+    }
+
+    for (let cup = 0; cup < 21; cup++) {
+        parts.push(
+            part(
+                new CylinderGeometry(0.038, 0.028, 0.095, 8),
+                '#f4f1ea',
+                new Matrix4().makeTranslation(0.72 + (cup % 3) * 0.2, 0.895, -0.2 + Math.floor(cup / 3) * 0.13),
+                false,
+            ),
+        );
+    }
+
+    for (let orange = 0; orange < 9; orange++) {
+        parts.push(
+            part(
+                new IcosahedronGeometry(0.055, 1),
+                '#e8862a',
+                new Matrix4().makeTranslation(0.76 + (orange % 3) * 0.14, 0.99, 0.87 + Math.floor(orange / 3) * 0.13),
+                false,
+            ),
+        );
+    }
+
+    const group = new Group();
+    // The back wall, away from the path, and the sign over the side the runners come from.
+    const wall = new Mesh(
+        new PlaneGeometry(half * 2, eave - 0.3),
+        new MeshLambertMaterial({ color: PALETTE.brand, side: DoubleSide }),
+    );
+    const sign = new Mesh(
+        new PlaneGeometry(half * 2, 0.5),
+        new MeshLambertMaterial({
+            map: lettering('Ravitaillement', PALETTE.brand, PALETTE.paper),
+            side: DoubleSide,
+            emissive: '#ffffff',
+            emissiveIntensity: 0.45,
+        }),
+    );
+
+    sign.material.emissiveMap = sign.material.map;
+    wall.position.set(-half, (eave - 0.3) / 2 + 0.3, 0);
+    wall.rotation.y = Math.PI / 2;
+    sign.position.set(0, eave - 0.16, -half - 0.03);
+    sign.rotation.y = Math.PI;
+    group.add(new Mesh(mergeGeometries(parts), material), wall, sign);
+
+    return group;
 }
 
-/** White lettering on ink for an arch's banner, in the site's display face once it has loaded. */
-function lettering(label: string) {
+/** A crowd barrier, two and a half metres of it, with a banner in the event's red across its bars. */
+function barrier(matrix: Matrix4) {
+    const [length, height, metal] = [2.4, 1.05, '#9aa0a8'];
+    const parts = [
+        strut([-length / 2, 0.12, 0], [-length / 2, height, 0], 0.02, metal),
+        strut([length / 2, 0.12, 0], [length / 2, height, 0], 0.02, metal),
+        strut([-length / 2, height, 0], [length / 2, height, 0], 0.02, metal),
+        strut([-length / 2, 0.2, 0], [length / 2, 0.2, 0], 0.02, metal),
+        strut([-length / 2, 0.02, -0.3], [-length / 2, 0.14, 0.3], 0.018, metal),
+        strut([length / 2, 0.02, -0.3], [length / 2, 0.14, 0.3], 0.018, metal),
+        part(
+            new BoxGeometry(length - 0.2, 0.55, 0.015),
+            PALETTE.brand,
+            new Matrix4().makeTranslation(0, 0.62, 0.02),
+            false,
+        ),
+    ];
+
+    for (let bar = 1; bar < 9; bar++) {
+        const x = -length / 2 + (bar * length) / 9;
+
+        parts.push(strut([x, 0.2, 0], [x, height, 0], 0.009, metal));
+    }
+
+    return mergeGeometries(parts).applyMatrix4(matrix);
+}
+
+/** A rod from one point to another, for everything made of poles, bars and ropes. */
+function strut(from: Vec3, to: Vec3, radius: number, color: ColorRepresentation) {
+    const [start, end] = [new Vector3(...from), new Vector3(...to)];
+    const along = end.clone().sub(start);
+
+    return part(
+        new CylinderGeometry(radius, radius, along.length(), 6),
+        color,
+        new Matrix4().compose(
+            start.clone().add(end).multiplyScalar(0.5),
+            new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), along.clone().normalize()),
+            new Vector3(1, 1, 1),
+        ),
+        false,
+    );
+}
+
+/** The material of what is manufactured: coloured per vertex like the rest, but rounded where it is round. */
+function roundedMaterial() {
+    return new MeshLambertMaterial({ vertexColors: true });
+}
+
+/** The skin of an inflatable arch: the event's red, sewn in panels, its name printed along it. */
+function archSkin() {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
 
-    canvas.width = 1024;
+    canvas.width = 2048;
     canvas.height = 256;
 
     if (context) {
-        context.fillStyle = PALETTE.ink;
+        context.fillStyle = PALETTE.brand;
         context.fillRect(0, 0, canvas.width, canvas.height);
+
+        for (let seam = 0; seam <= 16; seam++) {
+            context.fillStyle = 'rgba(0, 0, 0, 0.32)';
+            context.fillRect((seam * canvas.width) / 16 - 2, 0, 4, canvas.height);
+            context.fillStyle = 'rgba(255, 255, 255, 0.08)';
+            context.fillRect((seam * canvas.width) / 16 + 3, 0, 5, canvas.height);
+        }
+
         context.fillStyle = PALETTE.paper;
-        context.font = '800 176px "Barlow Condensed", "Arial Narrow", sans-serif';
+        context.font = '800 92px "Barlow Condensed", "Arial Narrow", sans-serif';
         context.textAlign = 'center';
         context.textBaseline = 'middle';
-        context.fillText(label.toUpperCase(), canvas.width / 2, canvas.height / 2 + 10, canvas.width - 80);
+
+        for (const along of [0.22, 0.78]) {
+            context.fillText('LA PERDRILAISE', canvas.width * along, canvas.height * 0.5);
+        }
+    }
+
+    const texture = new CanvasTexture(canvas);
+
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = 8;
+
+    return texture;
+}
+
+/** The cloth of a feather flag: the race's colour, a band at the foot, its name running up it. */
+function flagCloth(flag: RaceFlag) {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    const ink = readableOn(flag.color);
+
+    canvas.width = 160;
+    canvas.height = 512;
+
+    if (context) {
+        context.fillStyle = flag.color;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.fillStyle = ink;
+        context.globalAlpha = 0.9;
+        context.fillRect(0, canvas.height - 34, canvas.width, 12);
+        context.globalAlpha = 1;
+        context.translate(canvas.width * 0.42, canvas.height * 0.52);
+        context.rotate(-Math.PI / 2);
+        context.font = '800 78px "Barlow Condensed", "Arial Narrow", sans-serif';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText(flag.name.toUpperCase(), 0, 0, canvas.height - 150);
     }
 
     const texture = new CanvasTexture(canvas);
@@ -770,26 +1092,58 @@ function lettering(label: string) {
     return texture;
 }
 
-/** A geometry cut into flat facets and painted one colour, ready to merge with others. */
-function part(geometry: BufferGeometry, color: ColorRepresentation, matrix?: Matrix4) {
-    const faceted = geometry.index ? geometry.toNonIndexed() : geometry;
+/** A word painted on a board or a banner, in the site's display face once it has loaded. */
+function lettering(label: string, background: string, color: string) {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
 
-    if (matrix) {
-        faceted.applyMatrix4(matrix);
+    canvas.width = 1024;
+    canvas.height = label.length > 10 ? 160 : 256;
+
+    if (context) {
+        context.fillStyle = background;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.fillStyle = color;
+        context.font = `800 ${canvas.height * 0.7}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText(label.toUpperCase(), canvas.width / 2, canvas.height * 0.54, canvas.width - 80);
     }
 
-    faceted.deleteAttribute('uv');
-    faceted.computeVertexNormals();
+    const texture = new CanvasTexture(canvas);
+
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = 4;
+
+    return texture;
+}
+
+/**
+ * A geometry painted one colour, ready to merge with others. Cut into flat facets unless `faceted` is off, which
+ * keeps the roundness of what is round.
+ */
+function part(geometry: BufferGeometry, color: ColorRepresentation, matrix?: Matrix4, faceted = true) {
+    const loose = geometry.index ? geometry.toNonIndexed() : geometry;
+
+    if (matrix) {
+        loose.applyMatrix4(matrix);
+    }
+
+    loose.deleteAttribute('uv');
+
+    if (faceted) {
+        loose.computeVertexNormals();
+    }
 
     const { r, g, b } = new Color(color);
-    const count = faceted.getAttribute('position').count;
+    const count = loose.getAttribute('position').count;
     const colors = new Float32Array(count * 3);
 
     for (let index = 0; index < count; index++) {
         colors.set([r, g, b], index * 3);
     }
 
-    return faceted.setAttribute('color', new BufferAttribute(colors, 3));
+    return loose.setAttribute('color', new BufferAttribute(colors, 3));
 }
 
 /** Firs gather in clumps, thickest a little way off the path, and thin out far from it. */
