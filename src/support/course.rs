@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 const EARTH_RADIUS_M: f64 = 6_371_008.8;
 const SIMPLIFY_TOLERANCE_M: f64 = 1.5;
-const CLIMB_THRESHOLD_M: f64 = 1.0;
+const CLIMB_THRESHOLD_M: f64 = 0.5;
 
 /// A race course read from a GPX file, ready to store on a race and draw on the 3D map.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]

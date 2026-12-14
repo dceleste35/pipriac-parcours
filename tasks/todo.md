@@ -20,7 +20,7 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 - [x] GPX reading in Rust: distance, elevation gain and loss, simplified track (`src/support/course.rs`)
 - [x] `CourseMap3D` with MapLibre GL JS: aerial imagery on terrain, track, km markers, profile, fly-through
 - [x] `laravel course:import <race> <file.gpx>` to attach a course from the command line
-- [ ] Wire the real 5 km and 10 km GPX once provided
+- [x] Real 5 km and 10 km GPX imported locally (2026-12-14) and checked against Garmin: 5.135 km vs 5.13, 9.996 km vs 10.01; climb +31 m vs +26 and +47.6 m vs +49. They live in the local database only: import them again on each environment
 
 ## Step 4 — Admin
 
@@ -45,6 +45,6 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 
 - 67 tests pass (`cargo test`); `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `npm run types:check`, `npm run check` and `npm run build` are clean.
 - Checked in a browser: every public and admin page at 390 px and 1440 px, sign-in, adding a programme entry from the admin and seeing it on the public page, the 3D map and its fly-through.
-- The 3D map was checked with a synthetic loop around Pipriac attached to the Color Run in the local database only. The real 5 km and 10 km GPX files are still to come.
+- The 3D map shows the real 5 km and 10 km courses in the local database. Both follow the roads on the aerial imagery.
 - Not checked in a browser: file uploads through the admin forms (covered by feature tests), and the site on a real phone.
 - Albums link to hosted photos and carry a cover; photos uploaded inside an album are not built.
