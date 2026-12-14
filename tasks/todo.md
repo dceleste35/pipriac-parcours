@@ -21,6 +21,7 @@ Plan approved on 2026-12-14. Stack: Laravel for Rust 0.3 (beta), Inertia 3, Reac
 - [x] `CourseMap3D` with MapLibre GL JS: aerial imagery on terrain, track, km markers, profile, fly-through
 - [x] `laravel course:import <race> <file.gpx>` to attach a course from the command line
 - [x] Real 5 km and 10 km GPX imported locally (2026-12-14) and checked against Garmin: 5.135 km vs 5.13, 9.996 km vs 10.01; climb +31 m vs +26 and +47.6 m vs +49. They live in the local database only: import them again on each environment
+- [x] Course map given real volume (2026-12-14): buildings extruded at their height and woods planted with individual trees, both from IGN's `PLAN.IGN` vector tiles (checked over Pipriac: 1,343 buildings with a height in one tile); 3D gates at start and finish, a track that keeps a road's width, a lower fly-through behind the runner
 
 ## Step 4 — Admin
 
@@ -86,3 +87,4 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
   | After | 182,000 | 133,000 | 202 | 188 ms |
 
   Most of the saving came from the grass, not the firs: it was laid 30 m either side of the whole path and drawn every frame. Frame time on this machine is 2.6 ms either way, which says nothing about a phone: that is still to be measured on a real one.
+- Course map rework: overview and fly-through of the 10 km looked at in the browser at 1440 px and 390 px. Wood slabs were tried first and dropped: they buried the track, which hedges line. Trees are planted in code (`lib/woods.ts`, tested) within 650 m of the view and never within 9 m of the course. Hedges (BD TOPO, 185 kB a tile) were left out for weight. Not measured: data use and frame rate on a phone.

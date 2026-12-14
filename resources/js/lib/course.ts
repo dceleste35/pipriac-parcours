@@ -67,6 +67,49 @@ export function kilometreMarks(line: CourseLine) {
     return marks;
 }
 
+/** The point `metres` away from `from` in the compass direction `bearing`, on the small scale of a course. */
+export function offset(from: LngLat, bearing: number, metres: number): LngLat {
+    const [north, east] = [Math.cos(radians(bearing)) * metres, Math.sin(radians(bearing)) * metres];
+
+    return [
+        from[0] + degrees(east / (EARTH_RADIUS_M * Math.cos(radians(from[1])))),
+        from[1] + degrees(north / EARTH_RADIUS_M),
+    ];
+}
+
+/** A block of a gate: its outline on the ground, and the heights in metres it stands between. */
+export interface GateBlock {
+    outline: LngLat[];
+    base: number;
+    height: number;
+}
+
+const GATE = { width: 16, pillar: 3, height: 13, lintel: 3 };
+
+/** An arch across the course at `position`, for a runner heading `bearing`: two pillars and the beam they carry. */
+export function gate(position: LngLat, bearing: number): GateBlock[] {
+    const block = (across: number, wide: number, base: number, height: number): GateBlock => {
+        const middle = offset(position, bearing + 90, across);
+        const corners = [
+            [-1, -1],
+            [1, -1],
+            [1, 1],
+            [-1, 1],
+            [-1, -1],
+        ].map(([side, along]) =>
+            offset(offset(middle, bearing + 90, (side * wide) / 2), bearing, (along * GATE.pillar) / 2),
+        );
+
+        return { outline: corners, base, height };
+    };
+
+    return [
+        block(-GATE.width / 2, GATE.pillar, 0, GATE.height),
+        block(GATE.width / 2, GATE.pillar, 0, GATE.height),
+        block(0, GATE.width + GATE.pillar, GATE.height - GATE.lintel, GATE.height),
+    ];
+}
+
 function distanceBetween(from: TrackPoint, to: TrackPoint) {
     const [fromLat, toLat] = [radians(from[1]), radians(to[1])];
     const halfLat = (toLat - fromLat) / 2;
