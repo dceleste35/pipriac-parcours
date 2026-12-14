@@ -18,21 +18,13 @@ interface Props {
     runner_course: RunnerCourse | null;
 }
 
-const FIGURES = [
-    { value: '120', label: 'bénévoles le jour J' },
-    { value: '29’54', label: 'record du 10 km' },
-    { value: '800 €', label: 'remis à L’étoile de Marin en 2026' },
-];
-
-const BIB_TILTS = ['-rotate-2', 'rotate-1', '-rotate-1'];
-
 export default function Home({ races, partners, runner_course }: Props) {
     return (
         <SiteLayout>
             <RunnerView
                 course={runner_course}
                 flags={races.map(({ name, color, logo_url }) => ({ name, color, logo: logo_url }))}
-                skipTo="chiffres"
+                skipTo={partners.length > 0 ? 'partenaires' : 'pied-de-page'}
                 stages={[
                     { id: 'depart', label: 'Départ', content: <Opening course={runner_course} /> },
                     { id: 'courses', label: 'Les courses', prop: 'flags', content: <Races races={races} /> },
@@ -42,56 +34,42 @@ export default function Home({ races, partners, runner_course }: Props) {
                 ]}
             />
 
-            <section id="chiffres" className="mx-auto max-w-7xl scroll-mt-18 px-5 pt-6 pb-20 lg:px-8">
-                <h2 className="eyebrow text-paper-dim">La Perdrilaise en chiffres</h2>
-                {/* Pinned like race bibs: what the event adds up to, once the run is over. */}
-                <dl className="mt-8 grid gap-8 sm:grid-cols-3 sm:gap-6 lg:gap-10">
-                    {FIGURES.map((figure, index) => (
-                        <div
-                            key={figure.label}
-                            className={`relative flex flex-col-reverse gap-2 bg-paper px-6 pt-9 pb-7 text-ink shadow-[8px_8px_0_rgba(0,0,0,0.4)] ${BIB_TILTS[index % BIB_TILTS.length]}`}
-                        >
-                            {['left-4', 'right-4'].map((side) => (
-                                <span
-                                    key={side}
-                                    aria-hidden="true"
-                                    className={`absolute top-3 h-2.5 w-2.5 rounded-full bg-ink ${side}`}
-                                />
-                            ))}
-                            <dt className="text-lg">{figure.label}</dt>
-                            <dd className="display text-7xl text-brand lg:text-8xl">{figure.value}</dd>
-                        </div>
-                    ))}
-                </dl>
-            </section>
-
+            {/* The partners' slanted edge rides up over the end of the run, as the footer's does without them. */}
             {partners.length > 0 && (
-                <section className="mx-auto max-w-7xl px-5 pt-6 pb-16 lg:px-8">
-                    <h2 className="eyebrow text-paper-dim">Ils nous soutiennent</h2>
-                    <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-                        {partners.map((partner) => (
-                            <li key={partner.id} className="flex aspect-3/2 items-center justify-center bg-white p-4">
-                                {partner.logo_url ? (
-                                    <img
-                                        src={partner.logo_url}
-                                        alt={partner.name}
-                                        loading="lazy"
-                                        className="max-h-full max-w-full object-contain"
-                                    />
-                                ) : (
-                                    <span className="display text-center text-xl text-ink">{partner.name}</span>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                    <Link
-                        href="/association/partenaires"
-                        className="eyebrow mt-6 inline-flex min-h-11 items-center gap-2 hover:text-brand-bright"
-                    >
-                        Tous nos partenaires
-                        <ArrowRightIcon />
-                    </Link>
-                </section>
+                <div id="partenaires" className="relative z-10 scroll-mt-18">
+                    <Slash className="text-ink" />
+                    <section className="bg-ink">
+                        <div className="mx-auto max-w-7xl px-5 pt-6 pb-16 lg:px-8">
+                            <h2 className="eyebrow text-paper-dim">Ils nous soutiennent</h2>
+                            <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+                                {partners.map((partner) => (
+                                    <li
+                                        key={partner.id}
+                                        className="flex aspect-3/2 items-center justify-center bg-white p-4"
+                                    >
+                                        {partner.logo_url ? (
+                                            <img
+                                                src={partner.logo_url}
+                                                alt={partner.name}
+                                                loading="lazy"
+                                                className="max-h-full max-w-full object-contain"
+                                            />
+                                        ) : (
+                                            <span className="display text-center text-xl text-ink">{partner.name}</span>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                            <Link
+                                href="/association/partenaires"
+                                className="eyebrow mt-6 inline-flex min-h-11 items-center gap-2 hover:text-brand-bright"
+                            >
+                                Tous nos partenaires
+                                <ArrowRightIcon />
+                            </Link>
+                        </div>
+                    </section>
+                </div>
             )}
         </SiteLayout>
     );

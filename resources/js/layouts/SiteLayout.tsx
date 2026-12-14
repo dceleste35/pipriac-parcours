@@ -201,7 +201,7 @@ function Header({ registrationUrl }: { registrationUrl: string }) {
 
 function Footer({ instagramUrl, registrationUrl }: { instagramUrl: string; registrationUrl: string }) {
     return (
-        <footer className="mt-auto">
+        <footer id="pied-de-page" className="relative z-10 mt-auto">
             <Slash className="text-brand" />
             <div className="bg-brand text-white">
                 <div className="mx-auto grid max-w-7xl gap-10 px-5 pt-8 pb-12 lg:grid-cols-[1.4fr_1fr_1fr] lg:px-8">

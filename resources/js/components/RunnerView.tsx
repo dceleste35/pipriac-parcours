@@ -119,7 +119,6 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
         let cancelled = false;
         let holds: Hold[] = [];
         let viewport = 0;
-        let fade = 1;
         let target = 0;
         let shown: number | null = null;
         let frame = 0;
@@ -186,11 +185,6 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
                 panel?.toggleAttribute('data-away', presence < 0.5);
             });
             root.style.setProperty('--opening', presenceAt(scroll, holds[0], viewport).toFixed(3));
-            // Past the last stage the scene goes dark, so the run ends on the page's own black rather than on an edge.
-            root.style.setProperty(
-                '--closing',
-                Math.min(Math.max((scroll - holds[holds.length - 1].end) / fade, 0), 1).toFixed(3),
-            );
             setActive(Math.min(Math.round(target), blocks.length - 1));
             wake();
         };
@@ -200,8 +194,6 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
             const header = ruler.offsetWidth;
 
             viewport = ruler.offsetHeight - header;
-            // The scene has the length of the closing stretch to go dark in.
-            fade = root.querySelector<HTMLElement>('[data-closing]')?.offsetHeight || 1;
             holds = blocks.map((block) => {
                 const [wrapper, pause] = [
                     block.firstElementChild as HTMLElement,
@@ -307,8 +299,9 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
         };
     }, [course, props, flown]);
 
+    // What follows the run starts on a slanted edge, which rides up over the end of the scene: hence the pull.
     return (
-        <div ref={rootRef} className="relative isolate">
+        <div ref={rootRef} className="relative isolate -mb-[clamp(1.5rem,5vw,5rem)]">
             <div
                 ref={rulerRef}
                 aria-hidden="true"
@@ -327,7 +320,6 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(13,13,15,0.45))]" />
                 <div className="absolute inset-0 opacity-20 mix-blend-overlay" style={{ backgroundImage: GRAIN }} />
                 <div className="absolute inset-0 bg-linear-to-t from-ink/90 via-ink/55 via-45% to-transparent to-85% opacity-(--opening) lg:bg-linear-to-r lg:from-ink/85 lg:via-ink/45 lg:via-40% lg:to-70%" />
-                <div className="absolute inset-0 bg-ink opacity-[var(--closing,0)]" />
             </div>
 
             <nav aria-label="Étapes de la course" className="pointer-events-none sticky top-18 z-20 h-0">
@@ -378,9 +370,6 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
                     <div aria-hidden="true" className={index === 0 ? 'h-[12svh]' : 'h-[45svh]'} />
                 </div>
             ))}
-
-            {/* A last stretch with nothing in it, over which the scene fades out. */}
-            <div data-closing aria-hidden="true" className="h-[38svh]" />
         </div>
     );
 }

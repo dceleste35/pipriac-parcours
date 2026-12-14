@@ -61,7 +61,7 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] Body text larger and calmer (`Prose`)
 - [x] `EmptyState` for pages whose content is still to come (programme, gallery, partners), with a link to Instagram; albums without a cover show their year on red instead of an empty frame
 - [x] "To be confirmed" said once per page instead of on every line (race page, registration list)
-- [x] End of the run (2026-12-14): the scene fades to the page's black over a closing stretch instead of stopping on an edge, and the figures follow as three race bibs
+- [x] End of the run (2026-12-14): the footer's slanted red edge rides up over the night scene and the finish arch, with nothing in between. A fade to black followed by the figures as race bibs was tried first and dropped on review: the figures are gone from the home page
 
 ## Open points for the association
 
