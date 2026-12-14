@@ -55,6 +55,13 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] Checked in a browser at 1440 px and 390 px, with a course and with the procedural path
 - [x] CI commands green, README and AGENTS.md notes
 
+## Step 7 — Layout of the inner pages
+
+- [x] Every inner page opens on a coloured banner with the title on its slanted strip and the mascot (2026-12-14): the event's red for registration and programme, paper for the association's pages and the gallery
+- [x] Body text larger and calmer (`Prose`)
+- [x] `EmptyState` for pages whose content is still to come (programme, gallery, partners), with a link to Instagram; albums without a cover show their year on red instead of an empty frame
+- [x] "To be confirmed" said once per page instead of on every line (race page, registration list)
+
 ## Open points for the association
 
 - Which race runs on which day, start times, prices
@@ -100,3 +107,5 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 
   The light level models firs within 13 m instead of 21, thins the grass, drops cast shadows, the ground's bump and antialiasing, and caps sharpness at 1.5. When frames still drag, `lighten()` drops shadows (full level), then sharpness down to 1. The steps were checked by calling them, not by slowing a device down: nothing here was run on a real phone.
 - Real-surface check (2026-12-14): Google Earth shows a flat photo over Pipriac (no 3D mesh); IGN's LiDAR HD layers return no data there yet (they do over Rennes); IGN's photogrammetric surface model covers both courses entirely. Looked at in the browser at 1440 px and 390 px: from the height of the new fly-through it reads as a real landscape. Known limits: a height field has no vertical walls, so skimmed from close by houses and trees look melted (the reason the fly-through was raised), and the track, draped on the surface, climbs over the hedges that overhang it. Weight: 260 kB a relief tile, 65 kB on a phone (half the detail); 20 s of flight on a phone fetched 41 tiles, about 2.7 MB. Not measured on a real phone.
+
+- Inner pages (step 7): programme, registration, gallery, "Qui sommes-nous ?" and the 10 km page looked at in the browser at 1440 px; programme, registration and gallery at 390 px, no horizontal overflow. Partners, supported causes, "Nous rejoindre" and Téléthon use the same header and were not looked at again.

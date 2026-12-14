@@ -20,6 +20,12 @@ interface Props {
 export default function Show({ race, others }: Props) {
     const { site } = usePage<SharedProps>().props;
     const figures = raceFigures(race);
+    // What the association has not set yet is said once, in a line, not field by field.
+    const pending = [
+        race.day ? null : 'jour',
+        race.start_time ? null : 'horaire de départ',
+        race.price ? null : 'tarif',
+    ].filter((item) => item !== null);
 
     return (
         <SiteLayout>
@@ -29,7 +35,7 @@ export default function Show({ race, others }: Props) {
             >
                 <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 pt-12 pb-10 lg:grid-cols-[1.4fr_1fr] lg:px-8 lg:pt-16">
                     <div className="flex flex-col items-start gap-6">
-                        <p className="eyebrow">{formatSchedule(race)}</p>
+                        <p className="eyebrow">{race.day ? formatSchedule(race) : site.event_place}</p>
                         <h1 className="band bg-(--on-race) text-6xl text-(--race) sm:text-8xl">{race.name}</h1>
                         <p className="mt-2 max-w-xl text-2xl">{race.tagline}</p>
                         <ButtonLink href={race.registration_url ?? site.registration_url} variant="light">
@@ -67,15 +73,28 @@ export default function Show({ race, others }: Props) {
                 <aside className="self-start border border-ink-line bg-ink-soft p-7">
                     <h2 className="display text-3xl">Infos pratiques</h2>
                     <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-6 gap-y-4 text-lg">
-                        <dt className="eyebrow self-center text-paper-dim">Jour</dt>
-                        <dd>{formatSchedule({ day: race.day, start_time: null })}</dd>
-                        <dt className="eyebrow self-center text-paper-dim">Départ</dt>
-                        <dd>{race.start_time ?? 'Horaire à confirmer'}</dd>
-                        <dt className="eyebrow self-center text-paper-dim">Tarif</dt>
-                        <dd>{race.price ?? 'Tarif à confirmer'}</dd>
+                        {race.day && (
+                            <>
+                                <dt className="eyebrow self-center text-paper-dim">Jour</dt>
+                                <dd>{formatSchedule({ day: race.day, start_time: null })}</dd>
+                            </>
+                        )}
+                        {race.start_time && (
+                            <>
+                                <dt className="eyebrow self-center text-paper-dim">Départ</dt>
+                                <dd>{race.start_time}</dd>
+                            </>
+                        )}
+                        {race.price && (
+                            <>
+                                <dt className="eyebrow self-center text-paper-dim">Tarif</dt>
+                                <dd>{race.price}</dd>
+                            </>
+                        )}
                         <dt className="eyebrow self-center text-paper-dim">Lieu</dt>
                         <dd>{site.event_place}</dd>
                     </dl>
+                    {pending.length > 0 && <p className="mt-4 text-paper-dim">À confirmer : {pending.join(', ')}.</p>}
                     <ButtonLink
                         href={race.registration_url ?? site.registration_url}
                         className="mt-7 w-full justify-center"

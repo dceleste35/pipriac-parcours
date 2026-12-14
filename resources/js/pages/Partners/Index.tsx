@@ -1,3 +1,4 @@
+import { EmptyState } from '../../components/EmptyState';
 import { ExternalIcon } from '../../components/icons';
 import { PageHeader } from '../../components/PageHeader';
 import { SiteLayout } from '../../layouts/SiteLayout';
@@ -11,13 +12,11 @@ interface Props {
 export default function Index({ page, partners }: Props) {
     return (
         <SiteLayout>
-            <PageHeader eyebrow="L’association" title={page.title} intro={page.intro} />
+            <PageHeader eyebrow="L’association" title={page.title} intro={page.intro} tone="paper" />
 
-            <section className="mx-auto max-w-7xl px-5 pb-20 lg:px-8">
+            <section className="mx-auto max-w-7xl px-5 pt-12 pb-20 lg:px-8">
                 {partners.length === 0 ? (
-                    <p className="border border-ink-line bg-ink-soft p-8 text-xl text-paper-dim">
-                        Cette page sera complétée bientôt.
-                    </p>
+                    <EmptyState title="Page à venir" text="Cette page sera complétée bientôt." />
                 ) : (
                     <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                         {partners.map((partner) => (

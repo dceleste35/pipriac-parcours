@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import type { CSSProperties } from 'react';
 
 import { ButtonLink } from '../../components/ButtonLink';
+import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
 import { SiteLayout } from '../../layouts/SiteLayout';
 import { readableOn } from '../../lib/colors';
@@ -25,17 +26,15 @@ export default function Show({ day, entries }: Props) {
             <PageHeader eyebrow="Inscription" title={title}>
                 <Link
                     href={`/programme/${DAY_SLUGS[otherDay]}`}
-                    className="eyebrow inline-flex min-h-11 items-center underline underline-offset-4 hover:text-brand-bright"
+                    className="eyebrow inline-flex min-h-11 items-center underline underline-offset-4"
                 >
                     Voir le programme du {DAY_LABELS[otherDay].toLowerCase()}
                 </Link>
             </PageHeader>
 
-            <section className="mx-auto max-w-4xl px-5 pb-20 lg:px-8">
+            <section className="mx-auto max-w-4xl px-5 pt-12 pb-20 lg:px-8">
                 {entries.length === 0 ? (
-                    <p className="border border-ink-line bg-ink-soft p-8 text-xl text-paper-dim">
-                        Le programme de cette journée sera annoncé bientôt.
-                    </p>
+                    <EmptyState title="Programme à venir" text="Le programme de cette journée sera annoncé bientôt." />
                 ) : (
                     <ol className="border-t border-ink-line">
                         {entries.map((entry) => (

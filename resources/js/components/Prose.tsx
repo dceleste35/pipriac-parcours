@@ -11,11 +11,11 @@ type Block = { kind: 'heading' | 'paragraph'; text: string } | { kind: 'list'; i
  */
 export function Prose({ text, className = '' }: Props) {
     return (
-        <div className={`flex max-w-3xl flex-col gap-5 text-lg ${className}`}>
+        <div className={`flex max-w-3xl flex-col gap-5 text-lg leading-relaxed text-paper/90 sm:text-xl ${className}`}>
             {parse(text).map((block, index) => {
                 if (block.kind === 'heading') {
                     return (
-                        <h2 key={index} className="display mt-4 text-4xl">
+                        <h2 key={index} className="display mt-6 text-4xl text-paper sm:text-5xl">
                             {block.text}
                         </h2>
                     );
