@@ -681,10 +681,18 @@ export function buildArch(
 export interface RaceFlag {
     name: string;
     color: string;
+    /** Address of the race's logo, printed at the head of its flag when it has one. */
+    logo: string | null;
 }
 
 /** What stands beside the path a few metres past a stop, for the runner to look at while the stage holds. */
-export function buildProp(kind: StageProp, path: RunnerPath, stop: number, flags: RaceFlag[]) {
+export function buildProp(
+    kind: StageProp,
+    path: RunnerPath,
+    stop: number,
+    flags: RaceFlag[],
+    emblems: (HTMLImageElement | null)[],
+) {
     const group = new Group();
     const clearings: Vec3[] = [];
     const lights: SpriteMaterial[] = [];
@@ -692,10 +700,10 @@ export function buildProp(kind: StageProp, path: RunnerPath, stop: number, flags
     const material = roundedMaterial();
 
     if (kind === 'flags') {
-        const flown = flags.length > 0 ? flags : [{ name: '', color: PALETTE.brand }];
+        const flown = flags.length > 0 ? flags : [{ name: '', color: PALETTE.brand, logo: null }];
 
         flown.slice(0, 10).forEach((flag, index) => {
-            const feather = featherFlag(flag, material);
+            const feather = featherFlag(flag, emblems[index] ?? null, material);
 
             place(feather, path, stop + 8 + index * 2.7, index % 2 === 0 ? 2.9 : -2.9);
             // Each is planted a little differently, as by hand.
@@ -959,7 +967,7 @@ function firPicture() {
 }
 
 /** A feather flag in a race's colour, its name down the cloth, on a pole that bends under it. */
-function featherFlag(flag: RaceFlag, material: Material) {
+function featherFlag(flag: RaceFlag, emblem: HTMLImageElement | null, material: Material) {
     const pole = new CatmullRomCurve3([
         new Vector3(0, 0, 0),
         new Vector3(0, 2.4, 0),
@@ -1001,7 +1009,7 @@ function featherFlag(flag: RaceFlag, material: Material) {
             ]),
             material,
         ),
-        new Mesh(sail, new MeshLambertMaterial({ map: flagCloth(flag), side: DoubleSide })),
+        new Mesh(sail, new MeshLambertMaterial({ map: flagCloth(flag, emblem), side: DoubleSide })),
     );
 
     return group;
@@ -1306,8 +1314,8 @@ function archSkin(logo: HTMLImageElement | null, label: string) {
     return texture;
 }
 
-/** The cloth of a feather flag: the race's colour, a band at the foot, its name running up it. */
-function flagCloth(flag: RaceFlag) {
+/** The cloth of a feather flag: the race's colour, its logo at the head, its name running up it, a band at the foot. */
+function flagCloth(flag: RaceFlag, emblem: HTMLImageElement | null) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     const ink = readableOn(flag.color);
@@ -1322,12 +1330,28 @@ function flagCloth(flag: RaceFlag) {
         context.globalAlpha = 0.9;
         context.fillRect(0, canvas.height - 34, canvas.width, 12);
         context.globalAlpha = 1;
-        context.translate(canvas.width * 0.42, canvas.height * 0.52);
+
+        if (emblem) {
+            // Where the cloth is widest, on a white patch: the logos are drawn for a white ground.
+            const width = canvas.width * 0.62;
+            const height = (width * emblem.naturalHeight) / emblem.naturalWidth;
+            const [x, y] = [canvas.width * 0.44 - width / 2, canvas.height * 0.31 - height / 2];
+
+            context.fillStyle = '#ffffff';
+            context.beginPath();
+            context.roundRect(x - 5, y - 5, width + 10, height + 10, 6);
+            context.fill();
+            context.drawImage(emblem, x, y, width, height);
+        }
+
+        // The name runs up the cloth, below the logo when there is one.
+        context.fillStyle = ink;
+        context.translate(canvas.width * 0.42, canvas.height * (emblem ? 0.7 : 0.52));
         context.rotate(-Math.PI / 2);
-        context.font = '800 78px "Barlow Condensed", "Arial Narrow", sans-serif';
+        context.font = `800 ${emblem ? 64 : 78}px "Barlow Condensed", "Arial Narrow", sans-serif`;
         context.textAlign = 'center';
         context.textBaseline = 'middle';
-        context.fillText(flag.name.toUpperCase(), 0, 0, canvas.height - 150);
+        context.fillText(flag.name.toUpperCase(), 0, 0, canvas.height * (emblem ? 0.42 : 0.7));
     }
 
     const texture = new CanvasTexture(canvas);

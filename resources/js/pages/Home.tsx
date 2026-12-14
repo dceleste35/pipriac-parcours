@@ -29,7 +29,7 @@ export default function Home({ races, partners, runner_course }: Props) {
         <SiteLayout>
             <RunnerView
                 course={runner_course}
-                flags={races.map(({ name, color }) => ({ name, color }))}
+                flags={races.map(({ name, color, logo_url }) => ({ name, color, logo: logo_url }))}
                 skipTo="chiffres"
                 stages={[
                     { id: 'depart', label: 'Départ', content: <Opening course={runner_course} /> },

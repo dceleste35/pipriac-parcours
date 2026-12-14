@@ -71,9 +71,12 @@ export async function createRunnerScene({
     flags,
     labels,
 }: RunnerSceneOptions): Promise<RunnerScene> {
-    // The arches are printed in the site's display face and with its logo: worth a short wait, not a long one.
-    const [logo] = await Promise.all([
+    // Arches and flags are printed in the site's display face and with logos: worth a short wait, not a long one.
+    const [logo, emblems] = await Promise.all([
         Promise.race([picture(logoUrl), pause(1500).then(() => null)]),
+        Promise.all(
+            flags.map((flag) => Promise.race([flag.logo ? picture(flag.logo) : null, pause(1500).then(() => null)])),
+        ),
         Promise.race([document.fonts.load('800 176px "Barlow Condensed"'), pause(1200)]),
     ]);
 
@@ -120,7 +123,7 @@ export async function createRunnerScene({
 
     props.forEach((kind, stage) => {
         if (kind) {
-            const prop = buildProp(kind, path, stops[stage], flags);
+            const prop = buildProp(kind, path, stops[stage], flags, emblems);
 
             scene.add(prop.group);
             clearings.push(...prop.clearings);

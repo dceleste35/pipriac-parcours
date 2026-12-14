@@ -96,7 +96,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
 
     // The scene only depends on what these hold, not on the arrays the page rebuilds at each render.
     const props = stages.map((stage) => stage.prop ?? '').join(',');
-    const flown = JSON.stringify(flags.map((flag) => [flag.name, flag.color]));
+    const flown = JSON.stringify(flags);
 
     useEffect(() => {
         failRef.current = onFailure;
@@ -248,7 +248,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
                     canvas,
                     outline: course?.outline ?? null,
                     props: props.split(',').map((prop) => (prop === '' ? null : (prop as StageProp))),
-                    flags: (JSON.parse(flown) as [string, string][]).map(([name, color]) => ({ name, color })),
+                    flags: JSON.parse(flown) as RaceFlag[],
                     labels: { start: 'Départ', finish: 'Arrivée', loop: 'Départ · Arrivée' },
                 }),
             )
