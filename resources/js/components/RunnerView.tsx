@@ -85,6 +85,8 @@ export function RunnerView({ stages, course, flags, skipTo }: Props) {
 const RESPONSE = 7;
 /** Closer than this to where scroll says it should be, in stages, the camera is there. */
 const SETTLED = 0.0004;
+/** Over this many frames in a row, an average above this many milliseconds each is a device struggling. */
+const PACE = { frames: 24, slow: 30 };
 
 function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: () => void }) {
     const rootRef = useRef<HTMLDivElement>(null);
@@ -122,6 +124,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
         let frame = 0;
         let previous = 0;
         let onScreen = true;
+        const pace: number[] = [];
 
         const draw = (now: number) => {
             frame = 0;
@@ -131,6 +134,20 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
             }
 
             const elapsed = previous === 0 ? 0 : Math.min((now - previous) / 1000, 0.1);
+
+            // Frames that follow one another tell how the device copes: when they drag, the scene gives up
+            // some quality rather than stutter.
+            if (previous !== 0) {
+                pace.push(now - previous);
+
+                if (pace.length === PACE.frames) {
+                    if (pace.reduce((sum, frame) => sum + frame, 0) / pace.length > PACE.slow) {
+                        scene.lighten();
+                    }
+
+                    pace.length = 0;
+                }
+            }
 
             shown += (target - shown) * (1 - Math.exp(-elapsed * RESPONSE));
             shown = Math.abs(target - shown) < SETTLED ? target : shown;
@@ -246,6 +263,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
             .then(({ createRunnerScene }) =>
                 createRunnerScene({
                     canvas,
+                    detail: modest() ? 'light' : 'full',
                     outline: course?.outline ?? null,
                     props: props.split(',').map((prop) => (prop === '' ? null : (prop as StageProp))),
                     flags: JSON.parse(flown) as RaceFlag[],
@@ -357,6 +375,17 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
 }
 
 const GRAIN = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E")`;
+
+/** A phone, or a machine with little memory or few cores: the scene is modelled lighter for it from the start. */
+function modest() {
+    const device = navigator as Navigator & { deviceMemory?: number };
+
+    return (
+        window.matchMedia('(pointer: coarse)').matches ||
+        (device.deviceMemory ?? 8) <= 4 ||
+        (device.hardwareConcurrency ?? 8) <= 4
+    );
+}
 
 let webgl: boolean | null = null;
 

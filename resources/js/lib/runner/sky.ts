@@ -140,6 +140,8 @@ const SHADOW_REACH = 60;
 export interface Sky {
     /** Sets the sky, the lights and the fog for a moment of the run, around where the camera now stands. */
     update: (at: number, camera: Camera) => void;
+    /** Turns the sun's cast shadows on or off: they are the first thing to go on a device that struggles. */
+    shadows: (on: boolean) => void;
     /** 0 by day, 1 in the dark: for what should only glow at night. */
     darkness: () => number;
     /** The colour of the horizon and of the fog, for what must melt into them. Changes with each update. */
@@ -240,6 +242,7 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
 
     const [towardsSun, towardsMoon, horizon, tint] = [new Vector3(), new Vector3(), new Color(), new Color()];
     let dark = 0;
+    let shadowed = true;
 
     return {
         update(at, viewer) {
@@ -284,7 +287,7 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
             shade(sunlight.color, (moment) => moment.sun);
             sunlight.intensity = blend((moment) => moment.sunlight);
             sunlight.position.copy(viewer.position).addScaledVector(towardsSun, 200);
-            sunlight.castShadow = sunlight.intensity > 0.05 && towardsSun.y > 0.02;
+            sunlight.castShadow = shadowed && sunlight.intensity > 0.05 && towardsSun.y > 0.02;
             sunlight.target.position.copy(viewer.position);
 
             moonlight.intensity = blend((moment) => moment.moonlight);
@@ -292,6 +295,9 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
             moonlight.target.position.copy(viewer.position);
 
             headlamp.intensity = HEADLAMP_CANDELA * blend((moment) => moment.headlamp);
+        },
+        shadows: (on) => {
+            shadowed = on;
         },
         darkness: () => dark,
         horizon,

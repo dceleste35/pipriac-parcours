@@ -16,6 +16,7 @@ import type { OutlinePoint } from '../../types';
 import { forwardAt, pathFromOutline, pointAt, proceduralPath } from './path';
 import type { Vec3 } from './path';
 import {
+    DETAIL,
     PALETTE,
     buildArch,
     buildMist,
@@ -39,6 +40,8 @@ export interface RunnerSceneOptions {
     outline: OutlinePoint[] | null;
     /** What stands beside the path at each stage's stop, in stage order. */
     props: (StageProp | null)[];
+    /** How much to model: `light` for phones and modest machines. */
+    detail: 'full' | 'light';
     /** The races whose flags line the path at the `flags` stop. */
     flags: RaceFlag[];
     labels: { start: string; finish: string; loop: string };
@@ -49,6 +52,11 @@ export interface RunnerScene {
     render: (progress: number) => void;
     /** Fits the view to its box. The vanishing point moves away from where the panels sit. */
     resize: (width: number, height: number, panels: 'side' | 'below') => void;
+    /**
+     * Gives up some quality for speed, one step at a time: cast shadows first, then sharpness. Returns `false`
+     * when there is nothing left to give up.
+     */
+    lighten: () => boolean;
     /** What the last frame cost to draw, to keep the scene within what a phone can do. */
     cost: () => { triangles: number; calls: number };
     dispose: () => void;
@@ -69,6 +77,7 @@ export async function createRunnerScene({
     outline,
     props,
     flags,
+    detail,
     labels,
 }: RunnerSceneOptions): Promise<RunnerScene> {
     // Arches and flags are printed in the site's display face and with logos: worth a short wait, not a long one.
@@ -80,7 +89,11 @@ export async function createRunnerScene({
         Promise.race([document.fonts.load('800 176px "Barlow Condensed"'), pause(1200)]),
     ]);
 
-    const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const level = DETAIL[detail];
+    // Smoothed edges are a luxury of sharp, fast screens: the light scene draws fewer, larger pixels without them.
+    const renderer = new WebGLRenderer({ canvas, antialias: detail === 'full', powerPreference: 'high-performance' });
+    const quality = { sharpness: detail === 'full' ? 2 : 1.5, shadows: detail === 'full' };
+    let box: [number, number, 'side' | 'below'] | null = null;
     const scene = new Scene();
     const camera = new PerspectiveCamera(58, 1, 0.3, 2400);
     const path = outline && outline.length > 1 ? pathFromOutline(outline) : proceduralPath();
@@ -108,11 +121,13 @@ export async function createRunnerScene({
         return target;
     };
 
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = quality.shadows;
     renderer.shadowMap.type = PCFSoftShadowMap;
     renderer.toneMapping = ACESFilmicToneMapping;
 
-    const ground = buildGround(path);
+    const ground = buildGround(path, level);
+
+    await breath();
     const [plain, track] = [buildPlain(ground), buildTrack(path)];
     const clearings: Vec3[] = [];
     const lights: SpriteMaterial[] = [];
@@ -151,8 +166,13 @@ export async function createRunnerScene({
               buildArch(path, path.finish, labels.finish, true, logo),
           ];
     const [ridges, mist] = [buildRidges(ground), buildMist(path, ground)];
-    const forest = buildFirs(path, ground, clearings);
-    const undergrowth = buildUndergrowth(path, ground);
+    const forest = buildFirs(path, ground, clearings, level);
+
+    await breath();
+
+    const undergrowth = buildUndergrowth(path, ground, level);
+
+    await breath();
     const stands = [...forest.stands, ...undergrowth.stands];
 
     scene.add(...arches.map((arch) => arch.group), forest.group, undergrowth.group, ...ridges, mist.group);
@@ -164,6 +184,23 @@ export async function createRunnerScene({
         turned(forwardAt(path, distanceAt(SUNSET_AT * legs)), 16),
         turned(forwardAt(path, last), -32),
     );
+
+    sky.shadows(quality.shadows);
+
+    const resize = (width: number, height: number, panels: 'side' | 'below') => {
+        box = [width, height, panels];
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.sharpness));
+        renderer.setSize(width, height, false);
+        camera.aspect = width / height;
+        // Wide screens keep a natural field of view; narrow ones open up so the path still has its sides.
+        camera.fov = Math.min(Math.max(degrees(2 * Math.atan(Math.tan(radians(31)) / camera.aspect)), 54), 78);
+
+        if (panels === 'side') {
+            camera.setViewOffset(width, height, -width * 0.15, 0, width, height);
+        } else {
+            camera.setViewOffset(width, height, 0, height * 0.2, width, height);
+        }
+    };
 
     return {
         render(progress) {
@@ -216,18 +253,22 @@ export async function createRunnerScene({
 
             renderer.render(scene, camera);
         },
-        resize(width, height, panels) {
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-            renderer.setSize(width, height, false);
-            camera.aspect = width / height;
-            // Wide screens keep a natural field of view; narrow ones open up so the path still has its sides.
-            camera.fov = Math.min(Math.max(degrees(2 * Math.atan(Math.tan(radians(31)) / camera.aspect)), 54), 78);
-
-            if (panels === 'side') {
-                camera.setViewOffset(width, height, -width * 0.15, 0, width, height);
+        resize,
+        lighten() {
+            if (quality.shadows) {
+                quality.shadows = false;
+                sky.shadows(false);
+            } else if (quality.sharpness > 1) {
+                quality.sharpness = Math.max(1, quality.sharpness - 0.5);
             } else {
-                camera.setViewOffset(width, height, 0, height * 0.2, width, height);
+                return false;
             }
+
+            if (box) {
+                resize(...box);
+            }
+
+            return true;
         },
         cost: () => ({ triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }),
         dispose() {
@@ -262,6 +303,11 @@ function picture(url: string) {
         image.onerror = () => resolve(null);
         image.src = url;
     });
+}
+
+/** Lets the page breathe between two heavy steps of the build, so scrolling and taps are not held up by it. */
+function breath() {
+    return new Promise<void>((resolve) => window.setTimeout(resolve, 0));
 }
 
 function pause(milliseconds: number) {

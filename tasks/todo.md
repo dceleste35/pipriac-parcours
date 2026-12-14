@@ -45,6 +45,7 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] Ground made realistic on request (2026-12-14): smooth, textured soil whose colour drifts between moss, earth and needle litter, a gravel path with ruts and ragged edges, tufts of grass and stones along it
 - [x] Props rebuilt on request (2026-12-14): smooth inflatable arches printed with the event's name, guyed and weighted, with a timing mat and crowd barriers; feather flags carrying each race's name; hanging storm lanterns; a refreshment stand with its sign, table, urns, cups and oranges, lit by a lamp
 - [x] Firs rebuilt in two levels of detail, measured before and after (2026-12-14): modelled branch by branch within 21 m of the path, a crossed picture beyond; forest and grass cut into plots hidden past the fog
+- [x] Scene tuned for modest phones (2026-12-14): a light level of detail chosen from the device (touch screen, 4 GB or 4 cores at most), quality stepped down by itself when frames average over 30 ms, the build cut into steps that let the page breathe
 - [x] The event's logo printed at the crown of each arch, its name enlarged up both sides and the board over the crown removed on request, "Départ" and "Arrivée" moved to the feet (2026-12-14), loaded with anonymous cross-origin access so the texture stays readable when assets come from the dev server or a CDN
 - [x] `RunnerView` shell: classic and immersive modes, sticky scene, panels in flow, stage rail, skip link
 - [x] Home sections turned into stages; figures and partners stay below; the countdown moved to the registration stage
@@ -88,3 +89,11 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 
   Most of the saving came from the grass, not the firs: it was laid 30 m either side of the whole path and drawn every frame. Frame time on this machine is 2.6 ms either way, which says nothing about a phone: that is still to be measured on a real one.
 - Course map rework: overview and fly-through of the 10 km looked at in the browser at 1440 px and 390 px. Wood slabs were tried first and dropped: they buried the track, which hedges line. Trees are planted in code (`lib/woods.ts`, tested) within 650 m of the view and never within 9 m of the course. Hedges (BD TOPO, 185 kB a tile) were left out for weight. Not measured: data use and frame rate on a phone.
+- Light level, measured on the same machine at 390 x 772 with a device pixel ratio of 3:
+
+  | | Triangles, worst | Triangles, mean | Pixels drawn | Build |
+  | --- | --- | --- | --- | --- |
+  | Full detail | 162,000 | 115,000 | 1,204,000 | 162 ms |
+  | Light detail | 67,000 | 49,000 | 677,000 | 100 ms |
+
+  The light level models firs within 13 m instead of 21, thins the grass, drops cast shadows, the ground's bump and antialiasing, and caps sharpness at 1.5. When frames still drag, `lighten()` drops shadows (full level), then sharpness down to 1. The steps were checked by calling them, not by slowing a device down: nothing here was run on a real phone.

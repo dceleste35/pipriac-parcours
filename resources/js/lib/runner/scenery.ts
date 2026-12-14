@@ -74,13 +74,27 @@ const GROUND_CELL = 3;
 /** Metres of ground one tile of the soil texture covers, and metres of path one tile of gravel. */
 const SOIL_TILE = 5;
 const TRACK_TILE = 9;
-const TUFT_CELL = 0.7;
 /** Grass grows this far either side of the path, and is laid in stretches of path this long. */
-const GRASS_REACH = 13;
 const GRASS_STRETCH = 36;
 const TREE_CELL = 5;
 /** No tree closer to the path than this, so props and the runner have room. */
 const TREE_CLEARANCE = 6.2;
+
+/** How much is modelled, to suit the device: what a computer draws without effort would stall a modest phone. */
+export interface Detail {
+    /** Firs closer to the path than this are modelled; beyond, a picture does. */
+    modelledWithin: number;
+    /** A tuft of grass every so many metres, as far as this either side of the path. */
+    grassEvery: number;
+    grassReach: number;
+    /** Whether the ground's grain also catches the light, which costs a little on every pixel of it. */
+    relief: boolean;
+}
+
+export const DETAIL: Record<'full' | 'light', Detail> = {
+    full: { modelledWithin: 21, grassEvery: 0.7, grassReach: 13, relief: true },
+    light: { modelledWithin: 13, grassEvery: 1.05, grassReach: 8, relief: false },
+};
 
 export interface Ground {
     mesh: Mesh;
@@ -93,7 +107,7 @@ export interface Ground {
     reach: number;
 }
 
-export function buildGround(path: RunnerPath): Ground {
+export function buildGround(path: RunnerPath, detail: Detail): Ground {
     const find = pathFinder(path);
     const xs = path.points.map((point) => point[0]);
     const zs = path.points.map((point) => point[2]);
@@ -169,7 +183,12 @@ export function buildGround(path: RunnerPath): Ground {
     return {
         mesh: new Mesh(
             geometry,
-            new MeshLambertMaterial({ vertexColors: true, map: grain, bumpMap: grain, bumpScale: 1.2 }),
+            new MeshLambertMaterial({
+                vertexColors: true,
+                map: grain,
+                bumpMap: detail.relief ? grain : null,
+                bumpScale: 1.2,
+            }),
         ),
         heightAt: (x, z) => heightFor(x, z, find(x, z)),
         plain,
@@ -273,7 +292,8 @@ export function buildTrack(path: RunnerPath) {
 }
 
 /** Tufts of grass and stones along the path, where the runner's eyes are: what makes a ground a place. */
-export function buildUndergrowth(path: RunnerPath, ground: Ground) {
+export function buildUndergrowth(path: RunnerPath, ground: Ground, detail: Detail) {
+    const [TUFT_CELL, GRASS_REACH] = [detail.grassEvery, detail.grassReach];
     const find = pathFinder(path);
     const stretches: { position: Vec3; seed: number }[][] = [];
     const stones: { position: Vec3; seed: number }[] = [];
@@ -367,7 +387,7 @@ export interface Stand {
  * Those the runner passes close to are modelled branch by branch and cast shadows; the many behind them are
  * two crossed pictures of a fir each, which mist and distance make indistinguishable from the real thing.
  */
-export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[]) {
+export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[], detail: Detail) {
     const find = pathFinder(path);
     const span = ground.reach + TREE_CELL;
     const plots = new Map<string, { near: Fir[][]; far: Fir[] }>();
@@ -400,7 +420,7 @@ export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[]) {
 
             plots.set(key, plot);
 
-            if (gap < MODELLED_WITHIN) {
+            if (gap < detail.modelledWithin) {
                 plot.near[kind].push(fir);
             } else {
                 plot.far.push(fir);
@@ -804,8 +824,6 @@ const FIRS = [
     { tiers: 9, radius: 1.5, height: 9 },
     { tiers: 6, radius: 1.4, height: 5 },
 ];
-/** Firs closer to the path than this are modelled; beyond, a picture does. */
-const MODELLED_WITHIN = 21;
 /** The forest is cut into squares this wide, each drawn or skipped as a whole. */
 const PLOT = 48;
 
