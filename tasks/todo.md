@@ -71,6 +71,15 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] Home intro: "deux jours de fête" instead of "une journée de fête"
 - [x] White text on the 10 km orange: `readableOn` keeps white up to a luminance of 0.35 (was 0.2), so saturated colours up to an orange take white. White on #fd6204 is about 2.8:1, below WCAG AA for small text
 
+## Hosting (2026-12-15)
+
+- [x] Laravel Cloud, organization "Kevin Guillou", application `pipriac-parcours` (Laravel Rust, Frankfurt), environment `production` on branch `main` of `dceleste35/pipriac-parcours` (push-to-deploy on). The repository's former static page is kept on the `archive/static-page` branch
+- [x] Serverless Postgres `pipriac-parcours` (0.25 CU, sleeps after 5 min idle), database `production`; public bucket `pipriac-parcours-public` (EU) attached as the `public` disk
+- [x] Deploy commands: `perdrilaise migrate --force`, then `perdrilaise db:seed content --force` (idempotent, also puts the race and cause logos in the bucket)
+- [x] The 10 km and Color Run courses copied from the local database (they only existed there)
+- [ ] An admin account on production (`admin:create` against the Cloud database)
+- [ ] A domain name
+
 ## Open points for the association
 
 - Which race runs on which day, start times, prices

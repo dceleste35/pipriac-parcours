@@ -79,6 +79,6 @@ Tests need a PostgreSQL user that may create databases: each test runs in its ow
 
 ## Deployment
 
-The application builds to a single binary (`cargo build --release` and `npm run build`). It needs PostgreSQL and a writable or S3-compatible `public` disk for uploads. See the [deployment guide](https://laravel.com/rust/docs/deployment). Hosting is not chosen yet.
+The site runs on Laravel Cloud (application `pipriac-parcours`, environment `production`), which deploys every push to `main`. Its build commands are `npm ci && npm run build` and `cargo build --release`; its deploy commands run the migrations and the idempotent `content` seeder. It uses a serverless Postgres database and a public bucket attached as the `public` disk, so uploads survive deploys. Courses imported locally are not copied by a deploy: import them on production through the admin.
 
 Laravel for Rust is in beta and may ship breaking changes before 1.0. The version is pinned in `Cargo.lock`; read `docs/upgrade.md` of the new release before upgrading.
