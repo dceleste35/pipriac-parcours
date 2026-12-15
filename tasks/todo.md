@@ -65,6 +65,12 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] Race page reordered (2026-12-14): the course and its figures (distance, climb, record) come right under the banner, the description and practical details after; on a phone a sign-up bar follows the reader down the page and lets go before the footer
 - [x] Registration page as cards (2026-12-14): one per race in its colour, with logo, distance, tagline, and a link to its page; the sign-up button first put on each card was removed on request, the page's own button at the top being the way to sign up (`registration_url` travels with the race summary since)
 
+## Review notes (2026-12-15)
+
+- [x] The 6th edition runs over two days: `SITE_EVENT_END_DATE` (default 2027-04-04) and `formatEventDates` show "3 et 4 avril 2027"; the countdown still runs to the first day
+- [x] Home intro: "deux jours de fête" instead of "une journée de fête"
+- [x] White text on the 10 km orange: `readableOn` keeps white up to a luminance of 0.35 (was 0.2), so saturated colours up to an orange take white. White on #fd6204 is about 2.8:1, below WCAG AA for small text
+
 ## Open points for the association
 
 - Which race runs on which day, start times, prices

@@ -8,7 +8,7 @@ import { LogoCard } from '../components/LogoCard';
 import { RaceCard, RaceTile } from '../components/RaceCard';
 import { RunnerView, useImmersive } from '../components/RunnerView';
 import { Slash } from '../components/Slash';
-import { formatEventDate } from '../lib/dates';
+import { formatEventDates } from '../lib/dates';
 import { SiteLayout } from '../layouts/SiteLayout';
 import type { PartnerSummary, RaceSummary, RunnerCourse, SharedProps } from '../types';
 
@@ -96,7 +96,8 @@ function Opening({ course }: { course: RunnerCourse | null }) {
                 <p
                     className={`eyebrow ${immersive ? 'bg-ink px-3 py-1.5 text-xs text-paper sm:text-[0.95rem]' : 'text-brand-bright'}`}
                 >
-                    {site.edition}ᵉ édition · {formatEventDate(site.event_date)} · {site.event_place}
+                    {site.edition}ᵉ édition · {formatEventDates(site.event_date, site.event_end_date)} ·{' '}
+                    {site.event_place}
                 </p>
                 <h1
                     className={`display ${immersive ? 'text-5xl drop-shadow-[0_2px_14px_rgba(13,13,15,0.55)] sm:text-8xl xl:text-9xl' : 'text-7xl sm:text-8xl lg:text-9xl'}`}
@@ -108,7 +109,7 @@ function Opening({ course }: { course: RunnerCourse | null }) {
                     <span className={`band bg-paper text-brand ${immersive ? 'mt-3 sm:mt-5' : 'mt-5'}`}>Festif.</span>
                 </h1>
                 <p className={`max-w-xl ${immersive ? 'text-base text-paper sm:text-xl' : 'text-xl text-paper-dim'}`}>
-                    La Perdrilaise revient à Pipriac : des courses pour tous, des enfants aux traileurs, et une journée
+                    La Perdrilaise revient à Pipriac : des courses pour tous, des enfants aux traileurs, et deux jours
                     de fête au profit de causes solidaires.
                 </p>
                 <div className="flex flex-wrap gap-3 sm:gap-4">
@@ -276,7 +277,7 @@ function Registration() {
             }
         >
             <p className="eyebrow text-brand-bright">
-                {site.edition}ᵉ édition · {formatEventDate(site.event_date)} · {site.event_place}
+                {site.edition}ᵉ édition · {formatEventDates(site.event_date, site.event_end_date)} · {site.event_place}
             </p>
             <h2 className="band bg-paper text-4xl text-ink sm:text-5xl">Inscription</h2>
             <Countdown date={site.event_date} compact={immersive} />

@@ -74,6 +74,7 @@ async fn every_page_knows_the_next_edition(app: Application) {
         .await
         .assert_inertia()
         .equals("site.event_date", "2027-04-03")
+        .equals("site.event_end_date", "2027-04-04")
         .has("site.registration_url");
 }
 

@@ -3,6 +3,8 @@ export interface SiteProps {
     instagram_url: string;
     /** ISO date of the next edition, e.g. `2027-04-03`. */
     event_date: string;
+    /** ISO date of the edition's last day, the same as `event_date` for a one-day edition. */
+    event_end_date: string;
     event_place: string;
     edition: number;
 }

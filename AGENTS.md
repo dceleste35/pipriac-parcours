@@ -46,7 +46,8 @@ La Perdrilaise is the website of a charity running event. Notes that are not obv
 - The fixed pages of the site are the `PageSlot` enum in `src/models/page.rs`. A slot renders with its default title until the association writes it, so adding a page means adding a slot, not a seeded row.
 - A race's address (`slug`) is derived from its name once and never changes.
 - The home page opens on the runner view (`resources/js/components/RunnerView.tsx`): its stages are the home's own sections, written once in `Home.tsx` and laid out as panels over the 3D run or as plain sections (`useImmersive`). Everything that imports `three` lives in `resources/js/lib/runner/scene.ts` and its siblings, loaded with `import()`; keep it out of the page chunk. Without WebGL 2 or with reduced motion the page is the plain sections, so a stage must read well both ways. Phones get a lighter scene (`DETAIL` in `scenery.ts`) and the scene gives up quality by itself when frames drag (`lighten`); measure with `RunnerScene.cost()` before adding scenery.
-- Race colours come from the database, so text on them uses `readableOn` (`resources/js/lib/colors.ts`) to stay legible.
+- Race colours come from the database, so text on them uses `readableOn` (`resources/js/lib/colors.ts`). It keeps white on saturated colours up to the 10 km orange, as the association asked, and takes ink only on light ones.
+- The edition's dates are `SITE_EVENT_DATE` (first day, which the countdown runs to) and `SITE_EVENT_END_DATE`, shown together by `formatEventDates`.
 
 ## Skills
 
