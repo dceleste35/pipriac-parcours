@@ -16,12 +16,14 @@ export default defineConfig({
         ignorePatterns: ['**/*.md', 'resources/views/**'],
     },
     plugins: lazyPlugins(() => [
-        laravel({
-            input: 'resources/js/app.tsx',
-            refresh: ['resources/views/**'],
-            // The Rust server uses HTTP by default.
-            detectTls: false,
-        }),
+        // Vitest uses Vite in serve mode, which the Laravel plugin rejects in CI.
+        !process.env.VITEST &&
+            laravel({
+                input: 'resources/js/app.tsx',
+                refresh: ['resources/views/**'],
+                // The Rust server uses HTTP by default.
+                detectTls: false,
+            }),
         inertia(),
         react(),
         tailwindcss(),
