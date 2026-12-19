@@ -3,10 +3,12 @@ import {
     Fog,
     InstancedMesh,
     Mesh,
-    PCFSoftShadowMap,
+    PCFShadowMap,
     PerspectiveCamera,
     Points,
     Scene,
+    Sprite,
+    DirectionalLight,
     WebGLRenderer,
 } from 'three';
 import type { Material, MeshLambertMaterial, PointLight, SpriteMaterial } from 'three';
@@ -15,9 +17,11 @@ import logoUrl from '../../../images/logo-perdrilaise.webp';
 import type { OutlinePoint } from '../../types';
 import { forwardAt, pathFromOutline, pointAt, proceduralPath } from './path';
 import type { Vec3 } from './path';
+import { renderRatio } from './resolution';
 import {
     DETAIL,
     PALETTE,
+    archSkin,
     buildArch,
     buildMist,
     buildRidges,
@@ -28,8 +32,8 @@ import {
     buildTrack,
     buildUndergrowth,
 } from './scenery';
-import type { RaceFlag, StageProp } from './scenery';
-import { buildSky } from './sky';
+import type { RaceFlag, StageProp, Stand } from './scenery';
+import { buildSky, SUNSET_AT } from './sky';
 import { ease } from './timeline';
 
 export type { RaceFlag, StageProp };
@@ -68,8 +72,6 @@ const SWAY = { height: 0.05, every: 9 };
 /** How far before each line the run starts and ends, so the arch fills the view at both stops. */
 const BEFORE_LINE = { start: 15, finish: 20 };
 const PAST_LAST_STOP = 60;
-/** The share of the run at which the sun touches the horizon (see the moments in `sky.ts`). */
-const SUNSET_AT = 0.72;
 
 export async function createRunnerScene({
     canvas,
@@ -79,18 +81,25 @@ export async function createRunnerScene({
     detail,
 }: RunnerSceneOptions): Promise<RunnerScene> {
     // Arches and flags are printed in the site's display face and with logos: worth a short wait, not a long one.
+    const deadline = pause(1500).then(() => null);
     const [logo, emblems] = await Promise.all([
-        Promise.race([picture(logoUrl), pause(1500).then(() => null)]),
+        Promise.race([picture(logoUrl), deadline]),
         Promise.all(
-            flags.map((flag) => Promise.race([flag.logo ? picture(flag.logo) : null, pause(1500).then(() => null)])),
+            flags
+                .slice(0, 10)
+                .map((flag) => (flag.logo ? Promise.race([picture(flag.logo), deadline]) : Promise.resolve(null))),
         ),
-        Promise.race([document.fonts.load('800 176px "Barlow Condensed"'), pause(1200)]),
+        Promise.race([document.fonts.load('800 176px "Barlow Condensed"').catch(() => null), pause(1200)]),
     ]);
 
     const level = DETAIL[detail];
     // Smoothed edges are a luxury of sharp, fast screens: the light scene draws fewer, larger pixels without them.
-    const renderer = new WebGLRenderer({ canvas, antialias: detail === 'full', powerPreference: 'high-performance' });
-    const quality = { sharpness: detail === 'full' ? 2 : 1.5, shadows: detail === 'full' };
+    const renderer = new WebGLRenderer({
+        canvas,
+        antialias: detail === 'full',
+        powerPreference: detail === 'light' ? 'low-power' : 'default',
+    });
+    const quality = { step: 0, shadows: detail === 'full' };
     let box: [number, number, 'side' | 'below'] | null = null;
     const scene = new Scene();
     const camera = new PerspectiveCamera(58, 1, 0.3, 2400);
@@ -120,18 +129,19 @@ export async function createRunnerScene({
     };
 
     renderer.shadowMap.enabled = quality.shadows;
-    renderer.shadowMap.type = PCFSoftShadowMap;
+    renderer.shadowMap.type = PCFShadowMap;
     renderer.toneMapping = ACESFilmicToneMapping;
 
     const ground = buildGround(path, level);
 
     await breath();
-    const [plain, track] = [buildPlain(ground), buildTrack(path)];
+    const [plain, track] = [buildPlain(ground), buildTrack(path, level)];
     const clearings: Vec3[] = [];
     const lights: SpriteMaterial[] = [];
     const lamps: PointLight[] = [];
+    const stands: Stand[] = [...ground.stands];
 
-    ground.mesh.receiveShadow = plain.receiveShadow = true;
+    plain.receiveShadow = true;
     scene.add(camera, ground.mesh, plain, track);
 
     props.forEach((kind, stage) => {
@@ -139,6 +149,8 @@ export async function createRunnerScene({
             const prop = buildProp(kind, path, stops[stage], flags, emblems);
 
             scene.add(prop.group);
+            const [x, , z] = pointAt(path, stops[stage] + 16);
+            stands.push({ object: prop.group, centre: [x, z], radius: 22 });
             clearings.push(...prop.clearings);
             lights.push(...prop.lights);
             lamps.push(...prop.lamps);
@@ -157,35 +169,52 @@ export async function createRunnerScene({
         }
     }
 
+    const skin = archSkin(logo);
     const arches = path.loop
-        ? [buildArch(path, path.start, true, logo)]
-        : [buildArch(path, path.start, false, logo), buildArch(path, path.finish, true, logo)];
+        ? [buildArch(path, path.start, true, skin)]
+        : [buildArch(path, path.start, false, skin), buildArch(path, path.finish, true, skin)];
     const [ridges, mist] = [buildRidges(ground), buildMist(path, ground)];
-    const forest = buildFirs(path, ground, clearings, level);
-
     await breath();
 
+    const forest = buildFirs(ground, clearings, level);
     const undergrowth = buildUndergrowth(path, ground, level);
 
     await breath();
-    const stands = [...forest.stands, ...undergrowth.stands];
+    stands.push(...forest.stands, ...undergrowth.stands, ...mist.stands);
+    for (const { group } of arches) {
+        stands.push({ object: group, centre: [group.position.x, group.position.z], radius: 10 });
+    }
 
-    scene.add(...arches.map((arch) => arch.group), forest.group, undergrowth.group, ...ridges, mist.group);
+    scene.add(...arches.map((arch) => arch.group), forest.group, undergrowth.group, ridges, mist.group);
+
+    // Keep the number of lights constant when hiding distant props, avoiding shader recompiles on scroll.
+    for (const light of [...lamps, ...arches.map((arch) => arch.light)]) {
+        if (light) {
+            scene.attach(light);
+        }
+    }
 
     // The runner should face the sunset when it happens, and find the moon over the finish.
+    const [eyeX, , eyeZ] = pointAt(path, last);
+    const [archX, , archZ] = pointAt(path, path.finish);
     const sky = buildSky(
         scene,
         camera,
-        turned(forwardAt(path, distanceAt(SUNSET_AT * legs)), 16),
-        turned(forwardAt(path, last), -32),
+        turned(forwardAt(path, first), 19),
+        turned(forwardAt(path, distanceAt(SUNSET_AT * legs)), 10),
+        turned([archX - eyeX, archZ - eyeZ], 6),
     );
 
     sky.shadows(quality.shadows);
 
+    const refreshments = props.indexOf('refreshments');
     const resize = (width: number, height: number, panels: 'side' | 'below') => {
         box = [width, height, panels];
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.sharpness));
-        renderer.setSize(width, height, false);
+        const ratio = renderRatio(width, height, window.devicePixelRatio, detail, quality.step);
+
+        if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) {
+            renderer.setDrawingBufferSize(width, height, ratio);
+        }
         camera.aspect = width / height;
         // Wide screens keep a natural field of view; narrow ones open up so the path still has its sides.
         camera.fov = Math.min(Math.max(degrees(2 * Math.atan(Math.tan(radians(31)) / camera.aspect)), 54), 78);
@@ -206,24 +235,30 @@ export async function createRunnerScene({
 
             camera.position.set(x, y + EYE_HEIGHT + sway, z);
             camera.lookAt(aheadX, aheadY + EYE_HEIGHT - 0.35, aheadZ);
+            // In portrait, glance towards the stand so the sign stays inside the narrow field of view.
+            if (refreshments >= 0 && camera.aspect < 0.9) {
+                const glance = ease(1 - Math.abs(progress - refreshments) / 0.35);
+                camera.rotateY(-radians(10) * glance * ease((0.9 - camera.aspect) / 0.4));
+            }
             sky.update(progress / legs, camera);
 
             // Past what the fog lets through, a part of the forest costs its triangles and shows nothing.
             const sight = scene.fog instanceof Fog ? scene.fog.far : Infinity;
 
             for (const stand of stands) {
-                const away = Math.hypot(stand.centre[0] - x, stand.centre[1] - z);
+                const dx = stand.centre[0] - x;
+                const dz = stand.centre[1] - z;
+                const range = Math.min(sight, stand.within ?? Infinity) + stand.radius;
 
-                stand.object.visible = away < Math.min(sight, stand.within ?? Infinity) + stand.radius;
+                stand.object.visible = dx * dx + dz * dz < range * range;
             }
 
             const dark = sky.darkness();
             // What shines comes on as the light goes: a little at dusk, fully at night.
             const lit = Math.min(1, dark * 1.6 + 0.12);
 
-            ridges.forEach((ridge, ring) => {
-                (ridge.material as MeshLambertMaterial).emissive.copy(sky.horizon).multiplyScalar(0.5 + ring * 0.2);
-            });
+            ridges.material.color.copy(sky.horizon);
+            forest.material.color.copy(sky.foliage);
             mist.material.color.copy(sky.horizon);
 
             for (const halo of lights) {
@@ -238,11 +273,11 @@ export async function createRunnerScene({
                 arch.bulbs?.color.set(PALETTE.bulb).multiplyScalar(0.35 + 0.65 * dark);
 
                 if (arch.halo) {
-                    arch.halo.opacity = 0.5 * dark;
+                    arch.halo.opacity = 0.37 * dark;
                 }
 
                 if (arch.light) {
-                    arch.light.intensity = 60 * dark;
+                    arch.light.intensity = 40 * dark;
                 }
             }
 
@@ -253,8 +288,9 @@ export async function createRunnerScene({
             if (quality.shadows) {
                 quality.shadows = false;
                 sky.shadows(false);
-            } else if (quality.sharpness > 1) {
-                quality.sharpness = Math.max(1, quality.sharpness - 0.5);
+                renderer.shadowMap.enabled = false;
+            } else if (quality.step < 2) {
+                quality.step++;
             } else {
                 return false;
             }
@@ -267,20 +303,33 @@ export async function createRunnerScene({
         },
         cost: () => ({ triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }),
         dispose() {
+            const resources = new Set<{ dispose: () => void }>();
+
             scene.traverse((object) => {
-                if (object instanceof Mesh || object instanceof Points) {
-                    (object.geometry as { dispose: () => void }).dispose();
+                if (object instanceof Mesh || object instanceof Points || object instanceof Sprite) {
+                    // Sprites share an internal quad across scenes.
+                    if (!(object instanceof Sprite)) {
+                        resources.add(object.geometry);
+                    }
 
                     for (const used of [object.material as Material | Material[]].flat()) {
-                        (used as MeshLambertMaterial).map?.dispose();
-                        used.dispose();
+                        const map = (used as MeshLambertMaterial).map;
+                        if (map) {
+                            resources.add(map);
+                        }
+                        resources.add(used);
                     }
+                }
+
+                if (object instanceof DirectionalLight) {
+                    object.shadow.dispose();
                 }
 
                 if (object instanceof InstancedMesh) {
                     object.dispose();
                 }
             });
+            resources.forEach((resource) => resource.dispose());
             renderer.dispose();
         },
     };
@@ -313,7 +362,9 @@ function pause(milliseconds: number) {
 function turned([x, z]: [number, number], angle: number): [number, number] {
     const [cos, sin] = [Math.cos(radians(angle)), Math.sin(radians(angle))];
 
-    return [x * cos - z * sin, x * sin + z * cos];
+    const length = Math.hypot(x, z) || 1;
+
+    return [(x * cos - z * sin) / length, (x * sin + z * cos) / length];
 }
 
 function radians(value: number) {

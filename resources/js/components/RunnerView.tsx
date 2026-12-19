@@ -35,7 +35,7 @@ export function useImmersive() {
 }
 
 /**
- * A run through a low-poly landscape, driven by scroll, that stops at each stage. Without WebGL, or when the
+ * A run through the forest, driven by scroll, that stops at each stage. Without WebGL, or when the
  * visitor asked for less motion, the stages are simply the sections of the page, one after the other.
  */
 export function RunnerView({ stages, course, flags, skipTo }: Props) {
@@ -48,9 +48,9 @@ export function RunnerView({ stages, course, flags, skipTo }: Props) {
         const decide = () => setImmersive(!failed.current && !lessMotion.matches && hasWebGL());
 
         decide();
-        lessMotion.addEventListener('change', decide);
+        lessMotion.addEventListener?.('change', decide);
 
-        return () => lessMotion.removeEventListener('change', decide);
+        return () => lessMotion.removeEventListener?.('change', decide);
     }, []);
 
     if (!immersive) {
@@ -86,7 +86,7 @@ const RESPONSE = 7;
 /** Closer than this to where scroll says it should be, in stages, the camera is there. */
 const SETTLED = 0.0004;
 /** Over this many frames in a row, an average above this many milliseconds each is a device struggling. */
-const PACE = { frames: 24, slow: 30 };
+const PACE = { frames: 16, slow: 30 };
 
 function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: () => void }) {
     const rootRef = useRef<HTMLDivElement>(null);
@@ -123,7 +123,8 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
         let shown: number | null = null;
         let frame = 0;
         let previous = 0;
-        let onScreen = true;
+        let onScreen = false;
+        let started = false;
         const pace: number[] = [];
 
         const draw = (now: number) => {
@@ -133,7 +134,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
                 return;
             }
 
-            const elapsed = previous === 0 ? 0 : Math.min((now - previous) / 1000, 0.1);
+            const elapsed = previous === 0 ? 1 / 60 : Math.min((now - previous) / 1000, 0.1);
 
             // Frames that follow one another tell how the device copes: when they drag, the scene gives up
             // some quality rather than stutter.
@@ -162,21 +163,17 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
             }
         };
 
-        const wake = () => {
-            if (frame === 0 && onScreen && !document.hidden) {
-                frame = requestAnimationFrame(draw);
-            }
-        };
-
         const follow = () => {
-            if (!onScreen || holds.length === 0) {
+            if (!onScreen || document.hidden || holds.length === 0) {
                 return;
             }
 
             const scroll = window.scrollY;
 
             target = progressAt(scroll, holds);
-            shown ??= target;
+            if (shown === null || !scene) {
+                shown = target;
+            }
 
             panels.forEach((panel, index) => {
                 const presence = presenceAt(scroll, holds[index], viewport);
@@ -186,7 +183,9 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
             });
             root.style.setProperty('--opening', presenceAt(scroll, holds[0], viewport).toFixed(3));
             setActive(Math.min(Math.round(target), blocks.length - 1));
-            wake();
+            if (scene && !frame && shown !== target) {
+                frame = requestAnimationFrame(draw);
+            }
         };
 
         const measure = () => {
@@ -210,6 +209,10 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
         };
 
         const fit = () => {
+            if (!onScreen || document.hidden || !canvas.clientWidth || !canvas.clientHeight) {
+                return;
+            }
+
             scene?.resize(canvas.clientWidth, canvas.clientHeight, wide.matches ? 'side' : 'below');
             measure();
             follow();
@@ -226,6 +229,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
 
             if (
                 index >= 0 &&
+                holds[index] &&
                 (event.target as Element).matches(':focus-visible') &&
                 presenceAt(window.scrollY, holds[index], viewport) < 1
             ) {
@@ -235,18 +239,56 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
 
         const fail = () => failRef.current();
 
+        const prepare = async () => {
+            const { createRunnerScene } = await import('../lib/runner/scene');
+            if (cancelled) {
+                return;
+            }
+
+            const created = await createRunnerScene({
+                canvas,
+                detail: modest() ? 'light' : 'full',
+                outline: course?.outline ?? null,
+                props: props.split(',').map((prop) => (prop === '' ? null : (prop as StageProp))),
+                flags: JSON.parse(flown) as RaceFlag[],
+            });
+
+            if (cancelled) {
+                created.dispose();
+                return;
+            }
+
+            scene = created;
+            fit();
+            setReady(true);
+        };
+
+        // A tab opened in the background doesn't need Three.js yet. Time away isn't a slow frame.
+        const visibility = () => {
+            if (!onScreen || document.hidden) {
+                cancelAnimationFrame(frame);
+                frame = 0;
+                previous = 0;
+                pace.length = 0;
+                return;
+            }
+
+            if (!started) {
+                started = true;
+                void prepare().catch(() => {
+                    if (!cancelled) {
+                        fail();
+                    }
+                });
+            }
+            fit();
+        };
+
         const resizes = new ResizeObserver(fit);
         const sightings = new IntersectionObserver(
             ([entry]) => {
                 onScreen = entry.isIntersecting;
-
-                if (onScreen) {
-                    follow();
-                } else {
-                    cancelAnimationFrame(frame);
-                    frame = 0;
-                    previous = 0;
-                }
+                visibility();
             },
             { rootMargin: '200px 0px' },
         );
@@ -255,36 +297,9 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
         resizes.observe(canvas);
         sightings.observe(root);
         window.addEventListener('scroll', follow, { passive: true });
-        document.addEventListener('visibilitychange', wake);
+        document.addEventListener('visibilitychange', visibility);
         root.addEventListener('focusin', reach);
         canvas.addEventListener('webglcontextlost', fail);
-
-        import('../lib/runner/scene')
-            .then(({ createRunnerScene }) =>
-                createRunnerScene({
-                    canvas,
-                    detail: modest() ? 'light' : 'full',
-                    outline: course?.outline ?? null,
-                    props: props.split(',').map((prop) => (prop === '' ? null : (prop as StageProp))),
-                    flags: JSON.parse(flown) as RaceFlag[],
-                }),
-            )
-            .then((created) => {
-                if (cancelled) {
-                    created.dispose();
-
-                    return;
-                }
-
-                scene = created;
-                fit();
-                setReady(true);
-            })
-            .catch(() => {
-                if (!cancelled) {
-                    fail();
-                }
-            });
 
         return () => {
             cancelled = true;
@@ -292,7 +307,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
             resizes.disconnect();
             sightings.disconnect();
             window.removeEventListener('scroll', follow);
-            document.removeEventListener('visibilitychange', wake);
+            document.removeEventListener('visibilitychange', visibility);
             root.removeEventListener('focusin', reach);
             canvas.removeEventListener('webglcontextlost', fail);
             scene?.dispose();
@@ -310,11 +325,11 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
 
             <div
                 aria-hidden="true"
-                className="pointer-events-none sticky top-18 -z-10 -mb-[calc(100lvh-4.5rem)] h-[calc(100lvh-4.5rem)] overflow-hidden bg-[linear-gradient(#3a5266,#a7b3b4_58%,#2c3a2b_58%,#1c261c)]"
+                className="pointer-events-none sticky top-18 -z-10 -mb-[calc(100lvh-4.5rem)] h-[calc(100lvh-4.5rem)] overflow-hidden bg-[radial-gradient(ellipse_at_75%_15%,#d1b594,transparent_37%),linear-gradient(#375462,#819495_36%,#233632_62%,#111c1a)]"
             >
                 <canvas
                     ref={canvasRef}
-                    className={`block h-full w-full transition-opacity duration-700 ${ready ? 'opacity-100' : 'opacity-0'}`}
+                    className={`block h-full w-full transition-opacity duration-500 ${ready ? 'opacity-100' : 'opacity-0'}`}
                 />
                 {/* A darker rim and a film grain: cheap in CSS, and they take the computer-drawn edge off the picture. */}
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(13,13,15,0.45))]" />
@@ -392,6 +407,10 @@ let webgl: boolean | null = null;
 /** Whether this browser draws WebGL 2 on a real graphics card: a software renderer would run the scene too slowly. */
 function hasWebGL() {
     if (webgl === null) {
+        if (!window.ResizeObserver || !window.IntersectionObserver || !CSS.supports('height: 100svh')) {
+            return false;
+        }
+
         const context = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
 
         webgl = context !== null;

@@ -3,6 +3,8 @@ import {
     DoubleSide,
     Sprite,
     SpriteMaterial,
+    Box3,
+    Sphere,
     BoxGeometry,
     CatmullRomCurve3,
     Quaternion,
@@ -50,8 +52,7 @@ export const PALETTE = {
     plain: '#3a4e35',
     track: ['#a08c72', '#94816a'],
     trunk: '#241c17',
-    fir: ['#173326', '#1c3d2c', '#234a34'],
-    ridge: '#1b2729',
+    fir: ['#102d2c', '#21453a', '#45644a', '#30533e'],
     canvas: '#d6cfc1',
     bulb: '#ffcf87',
 };
@@ -74,7 +75,7 @@ const GROUND_CELL = 3;
 /** Metres of ground one tile of the soil texture covers, and metres of path one tile of gravel. */
 const SOIL_TILE = 5;
 const TRACK_TILE = 9;
-/** Grass grows this far either side of the path, and is laid in stretches of path this long. */
+/** Length of each stretch of grass. */
 const GRASS_STRETCH = 36;
 const TREE_CELL = 5;
 /** No tree closer to the path than this, so props and the runner have room. */
@@ -82,30 +83,36 @@ const TREE_CLEARANCE = 6.2;
 
 /** How much is modelled, to suit the device: what a computer draws without effort would stall a modest phone. */
 export interface Detail {
-    /** Firs closer to the path than this are modelled; beyond, a picture does. */
+    /** Firs closer to the path than this have fuller crowns and cast shadows. */
     modelledWithin: number;
     /** A tuft of grass every so many metres, as far as this either side of the path. */
     grassEvery: number;
     grassReach: number;
-    /** Whether the ground's grain also catches the light, which costs a little on every pixel of it. */
-    relief: boolean;
+    /** Ground relief and full-size foliage and soil textures. */
+    fineTextures: boolean;
 }
 
 export const DETAIL: Record<'full' | 'light', Detail> = {
-    full: { modelledWithin: 21, grassEvery: 0.7, grassReach: 13, relief: true },
-    light: { modelledWithin: 13, grassEvery: 1.05, grassReach: 8, relief: false },
+    full: { modelledWithin: 21, grassEvery: 0.7, grassReach: 10, fineTextures: true },
+    light: { modelledWithin: 13, grassEvery: 1.05, grassReach: 7, fineTextures: false },
 };
 
 export interface Ground {
-    mesh: Mesh;
+    mesh: Group;
+    material: MeshLambertMaterial;
+    stands: Stand[];
+    sideAt: (x: number, z: number) => PathSide;
     /** Height of the ground at a point of the scene. */
-    heightAt: (x: number, z: number) => number;
+    heightAt: (x: number, z: number, side?: PathSide) => number;
     /** Height of the plain the scenery stands on, far from the path. */
     plain: number;
     /** A point the scenery is roughly centred on, and how far it reaches from there. */
     centre: Vec3;
     reach: number;
 }
+
+/** An 84 m square is small enough to hide behind the fog without drawing the hill a cell at a time. */
+const TILE_CELLS = 28;
 
 export function buildGround(path: RunnerPath, detail: Detail): Ground {
     const find = pathFinder(path);
@@ -114,7 +121,15 @@ export function buildGround(path: RunnerPath, detail: Detail): Ground {
     const mean = path.points.reduce((sum, point) => sum + point[1], 0) / path.points.length;
     const plain = mean - PLAIN_DEPTH;
 
-    const heightFor = (x: number, z: number, side: PathSide) => {
+    const heightAt = (x: number, z: number, side = find(x, z)) => {
+        if (side.gap <= LEVEL.until) {
+            return side.height;
+        }
+
+        if (side.gap >= EDGE.to) {
+            return plain;
+        }
+
         const rolling = mean + hills(x, z);
         const nearPath =
             side.height + (rolling - side.height) * ease((side.gap - LEVEL.until) / (LEVEL.free - LEVEL.until));
@@ -125,32 +140,36 @@ export function buildGround(path: RunnerPath, detail: Detail): Ground {
     const [minX, minZ] = [Math.min(...xs) - EDGE.to - GROUND_CELL, Math.min(...zs) - EDGE.to - GROUND_CELL];
     const columns = Math.ceil((Math.max(...xs) + EDGE.to - minX) / GROUND_CELL) + 1;
     const rows = Math.ceil((Math.max(...zs) + EDGE.to - minZ) / GROUND_CELL) + 1;
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const uvs: number[] = [];
-    const gaps: number[] = [];
+    const count = (rows + 1) * (columns + 1);
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const uvs = new Float32Array(count * 2);
+    const gaps = new Float32Array(count);
     const tone = new Color();
 
     for (let row = 0; row <= rows; row++) {
         for (let column = 0; column <= columns; column++) {
             const [gridX, gridZ] = [minX + column * GROUND_CELL, minZ + row * GROUND_CELL];
-            const loose = find(gridX, gridZ).gap > LEVEL.until + GROUND_CELL;
+            const index = row * (columns + 1) + column;
+            const sample = find(gridX, gridZ);
+            const loose = sample.gap > LEVEL.until + GROUND_CELL;
             // Away from the path the grid is shaken, so the ground doesn't show its squares.
             const x = gridX + (loose ? (noise(gridX, gridZ) - 0.5) * GROUND_CELL * 0.6 : 0);
             const z = gridZ + (loose ? (noise(gridZ, gridX) - 0.5) * GROUND_CELL * 0.6 : 0);
-            const side = find(x, z);
+            const side = loose ? find(x, z) : sample;
             // Small bumps everywhere but on the path, so light catches the ground unevenly.
             const bumps = ease((side.gap - 2.5) / 4) * (drift(x / 3.1, z / 3.1) - 0.5) * 0.5;
 
-            soil(tone, x, z, side.gap);
-            positions.push(x, heightFor(x, z, side) + bumps, z);
-            colors.push(tone.r, tone.g, tone.b);
-            uvs.push(x / SOIL_TILE, z / SOIL_TILE);
-            gaps.push(side.gap);
+            const color = side.gap >= EDGE.to ? SOIL.plain : soil(tone, x, z, side.gap);
+            positions.set([x, heightAt(x, z, side) + bumps, z], index * 3);
+            colors.set([color.r, color.g, color.b], index * 3);
+            uvs.set([x / SOIL_TILE, z / SOIL_TILE], index * 2);
+            gaps[index] = side.gap;
         }
     }
 
-    const faces: number[] = [];
+    const tiles: number[][] = [];
+    const tilesAcross = Math.ceil(columns / TILE_CELLS);
 
     for (let row = 0; row < rows; row++) {
         for (let column = 0; column < columns; column++) {
@@ -160,6 +179,9 @@ export function buildGround(path: RunnerPath, detail: Detail): Ground {
             if (Math.min(gaps[corner], gaps[right], gaps[below], gaps[across]) > EDGE.to) {
                 continue;
             }
+
+            const tile = Math.floor(row / TILE_CELLS) * tilesAcross + Math.floor(column / TILE_CELLS);
+            const faces = (tiles[tile] ??= []);
 
             if ((row + column) % 2 === 0) {
                 faces.push(corner, below, right, right, below, across);
@@ -171,30 +193,65 @@ export function buildGround(path: RunnerPath, detail: Detail): Ground {
 
     const geometry = new BufferGeometry();
 
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
-    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
-    geometry.setIndex(faces);
+    geometry.setAttribute('position', new BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new BufferAttribute(colors, 3));
+    geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
+    geometry.setIndex(tiles.flat());
     geometry.computeVertexNormals();
 
-    const grain = soilTexture();
+    const grain = soilTexture(detail);
+    const material = new MeshLambertMaterial({
+        vertexColors: true,
+        map: grain,
+        bumpMap: detail.fineTextures ? grain : null,
+        bumpScale: 0.6,
+    });
     const centre: Vec3 = [(Math.min(...xs) + Math.max(...xs)) / 2, plain, (Math.min(...zs) + Math.max(...zs)) / 2];
 
     return {
-        mesh: new Mesh(
-            geometry,
-            new MeshLambertMaterial({
-                vertexColors: true,
-                map: grain,
-                bumpMap: detail.relief ? grain : null,
-                bumpScale: 1.2,
-            }),
-        ),
-        heightAt: (x, z) => heightFor(x, z, find(x, z)),
+        ...groundTiles(geometry, tiles, material),
+        material,
+        sideAt: find,
+        heightAt,
         plain,
         centre,
         reach: Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2 + EDGE.to,
     };
+}
+
+/** Compute normals across tile boundaries and share all buffers. Only the visible index range differs. */
+function groundTiles(ground: BufferGeometry, tiles: number[][], material: MeshLambertMaterial) {
+    const mesh = new Group();
+    const stands: Stand[] = [];
+    const position = ground.getAttribute('position');
+    const vertex = new Vector3();
+    let start = 0;
+
+    tiles.forEach((faces) => {
+        // Automatic bounds would include every vertex of the shared grid.
+        const bounds = new Box3();
+
+        for (const index of faces) {
+            bounds.expandByPoint(vertex.fromBufferAttribute(position, index));
+        }
+
+        const sphere = bounds.getBoundingSphere(new Sphere());
+        const tile = new BufferGeometry();
+
+        tile.attributes = ground.attributes;
+        tile.setIndex(ground.index);
+        tile.setDrawRange(start, faces.length);
+        tile.boundingSphere = sphere;
+        start += faces.length;
+
+        const patch = new Mesh(tile, material);
+
+        patch.receiveShadow = true;
+        mesh.add(patch);
+        stands.push({ object: patch, centre: [sphere.center.x, sphere.center.z], radius: sphere.radius });
+    });
+
+    return { mesh, stands };
 }
 
 /** The plain the modelled ground sits on, out to the horizon, in the same soil. */
@@ -219,7 +276,7 @@ export function buildPlain(ground: Ground) {
     disc.setAttribute('color', new BufferAttribute(colors, 3));
     disc.setAttribute('uv', new BufferAttribute(uvs, 2));
 
-    const mesh = new Mesh(disc, ground.mesh.material);
+    const mesh = new Mesh(disc, ground.material);
 
     mesh.position.set(ground.centre[0], ground.plain - 0.3, ground.centre[2]);
 
@@ -227,10 +284,11 @@ export function buildPlain(ground: Ground) {
 }
 
 /** The path: gravel with two worn ruts, its ragged edges melting into the ground, and a white line at each end. */
-export function buildTrack(path: RunnerPath) {
+export function buildTrack(path: RunnerPath, detail: Detail) {
     const positions: number[] = [];
     const uvs: number[] = [];
     const faces: number[] = [];
+    const colors: number[] = [];
     const last = path.points.length - 1;
 
     for (let distance = 0; distance <= last; distance++) {
@@ -239,6 +297,10 @@ export function buildTrack(path: RunnerPath) {
             ...beside(path, distance, TRACK_HALF_WIDTH, 0.05),
         );
         uvs.push(0, distance / TRACK_TILE, 1, distance / TRACK_TILE);
+        for (const side of [0, 1]) {
+            const patch = 0.62 + drift(distance / 8, side) * 0.64;
+            colors.push(patch, patch, patch);
+        }
 
         if (distance < last) {
             const near = distance * 2;
@@ -251,15 +313,17 @@ export function buildTrack(path: RunnerPath) {
 
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
     geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
     geometry.setIndex(faces);
     geometry.computeVertexNormals();
 
-    const gravel = gravelTexture();
+    const gravel = gravelTexture(detail);
     // The path lies on the ground it was cut into: the offset keeps the two from flickering far away.
     const material = new MeshLambertMaterial({
         map: gravel,
-        bumpMap: gravel,
-        bumpScale: 3,
+        vertexColors: true,
+        bumpMap: detail.fineTextures ? gravel : null,
+        bumpScale: 1.15,
         transparent: true,
         depthWrite: false,
         polygonOffset: true,
@@ -294,7 +358,6 @@ export function buildTrack(path: RunnerPath) {
 /** Tufts of grass and stones along the path, where the runner's eyes are: what makes a ground a place. */
 export function buildUndergrowth(path: RunnerPath, ground: Ground, detail: Detail) {
     const [TUFT_CELL, GRASS_REACH] = [detail.grassEvery, detail.grassReach];
-    const find = pathFinder(path);
     const stretches: { position: Vec3; seed: number }[][] = [];
     const stones: { position: Vec3; seed: number }[] = [];
 
@@ -306,14 +369,15 @@ export function buildUndergrowth(path: RunnerPath, ground: Ground, detail: Detai
                 distance + noise(distance, lateral) * TUFT_CELL,
                 lateral + noise(lateral, distance) * TUFT_CELL,
             );
-            const { gap } = find(alongX, alongZ);
+            const side = ground.sideAt(alongX, alongZ);
+            const { gap } = side;
 
             if (gap < TRACK_HALF_WIDTH - 0.15) {
                 continue;
             }
 
             const seed = noise(alongX * 2.3, alongZ * 1.9);
-            const position: Vec3 = [alongX, ground.heightAt(alongX, alongZ), alongZ];
+            const position: Vec3 = [alongX, ground.heightAt(alongX, alongZ, side), alongZ];
 
             // Thick on the verge, sparser under the firs, and in patches rather than evenly.
             if (seed < (gap < 5 ? 0.8 : gap < 14 ? 0.5 : 0.22) * (0.3 + 0.7 * drift(alongX / 6, alongZ / 6))) {
@@ -327,9 +391,8 @@ export function buildUndergrowth(path: RunnerPath, ground: Ground, detail: Detai
     const group = new Group();
     const placement = new Object3D();
     const tint = new Color();
-    const [fresh, dry] = [new Color('#5d7a3c'), new Color('#8a8250')];
-    const blades = tuft();
-    const turf = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
+    const [fresh, dry] = [new Color('#5c773f'), new Color('#938051')];
+    const { geometry: blades, material: turf } = tuft();
     const stands: Stand[] = [];
 
     // Grass is only seen close by: it is laid in stretches of path, each drawn only when the runner is near it.
@@ -338,7 +401,7 @@ export function buildUndergrowth(path: RunnerPath, ground: Ground, detail: Detai
         const [x, , z] = pointAt(path, (stretch + 0.5) * GRASS_STRETCH);
 
         tufts.forEach(({ position, seed }, instance) => {
-            const size = 0.45 + noise(seed * 41, 7) * 0.6;
+            const size = 0.48 + noise(seed * 41, 7) * 0.64;
 
             placement.position.set(...position);
             placement.rotation.set(0, seed * 97, 0);
@@ -350,13 +413,13 @@ export function buildUndergrowth(path: RunnerPath, ground: Ground, detail: Detai
 
         grass.receiveShadow = true;
         group.add(grass);
-        stands.push({ object: grass, centre: [x, z], radius: GRASS_STRETCH / 2 + GRASS_REACH, within: 55 });
+        stands.push({ object: grass, centre: [x, z], radius: GRASS_STRETCH / 2 + GRASS_REACH, within: 41 });
     });
 
     const rocks = new InstancedMesh(stone(), new MeshLambertMaterial({ color: '#6f6c66' }), stones.length);
 
     stones.forEach(({ position, seed }, instance) => {
-        const size = 0.18 + noise(seed * 53, 1) * 0.55;
+        const size = 0.09 + noise(seed * 53, 1) * 0.36;
 
         placement.position.set(position[0], position[1] + size * 0.15, position[2]);
         placement.rotation.set(seed * 11, seed * 71, seed * 5);
@@ -383,19 +446,19 @@ export interface Stand {
 }
 
 /**
- * A forest of tall firs on both sides of the path, in clumps, leaving the path and the given spots clear.
- * Those the runner passes close to are modelled branch by branch and cast shadows; the many behind them are
- * two crossed pictures of a fir each, which mist and distance make indistinguishable from the real thing.
+ * One cutout shared by the forest. Close up, six staggered fans of branches give the crown
+ * depth as we run past it. Further back two crossed planes suffice.
  */
-export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[], detail: Detail) {
-    const find = pathFinder(path);
+export function buildFirs(ground: Ground, clearings: Vec3[], detail: Detail) {
+    const find = ground.sideAt;
     const span = ground.reach + TREE_CELL;
-    const plots = new Map<string, { near: Fir[][]; far: Fir[] }>();
+    const plots = new Map<string, { near: Fir[]; far: Fir[] }>();
 
     for (let x = ground.centre[0] - span; x < ground.centre[0] + span; x += TREE_CELL) {
         for (let z = ground.centre[2] - span; z < ground.centre[2] + span; z += TREE_CELL) {
             const [treeX, treeZ] = [x + noise(x, z) * TREE_CELL, z + noise(z, x) * TREE_CELL];
-            const { gap } = find(treeX, treeZ);
+            const side = find(treeX, treeZ);
+            const { gap } = side;
             const seed = noise(treeX * 1.7, treeZ * 1.3);
 
             if (gap < TREE_CLEARANCE || gap > EDGE.to - 8 || seed > density(treeX, treeZ, gap)) {
@@ -407,32 +470,23 @@ export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[], d
             }
 
             const key = `${Math.floor(treeX / PLOT)}:${Math.floor(treeZ / PLOT)}`;
-            const plot = plots.get(key) ?? { near: FIRS.map(() => []), far: [] };
-            const kind = Math.min(Math.floor(noise(seed * 3, 11) * FIRS.length * 1.15), FIRS.length - 1);
-            const size = 0.8 + noise(seed * 31, seed * 57) * 0.7;
-            const fir: Fir = {
-                position: [treeX, ground.heightAt(treeX, treeZ) - 0.2, treeZ],
-                seed,
-                kind,
-                size,
-                stretch: 0.9 + noise(seed * 13, 2) * 0.4,
-            };
+            const plot = plots.get(key) ?? { near: [], far: [] };
+            const cluster = gap < detail.modelledWithin ? plot.near : plot.far;
 
+            cluster.push({ position: [treeX, ground.heightAt(treeX, treeZ, side) - 0.2, treeZ], seed });
             plots.set(key, plot);
-
-            if (gap < detail.modelledWithin) {
-                plot.near[kind].push(fir);
-            } else {
-                plot.far.push(fir);
-            }
         }
     }
 
-    // The skirts of needles are open underneath, and the runner looks up into them: both faces are drawn.
-    const modelled = new MeshLambertMaterial({ vertexColors: true, flatShading: true, side: DoubleSide });
-    const pictured = new MeshLambertMaterial({ map: firPicture(), alphaTest: 0.4 });
-    const shapes = FIRS.map((shape, kind) => modelledFir(shape.tiers, shape.radius, shape.height, kind));
-    const card = firCard();
+    // The light on the needles is painted once and tinted by the sky. No per-pixel lamps on overlapping leaves.
+    const material = new MeshBasicMaterial({
+        map: firPicture(detail),
+        alphaTest: 0.38,
+        vertexColors: true,
+        side: DoubleSide,
+        toneMapped: false,
+    });
+    const [near, far] = [firCrown(true), firCrown(false)];
     const group = new Group();
     const stands: Stand[] = [];
     const placement = new Object3D();
@@ -442,48 +496,28 @@ export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[], d
         const [column, row] = key.split(':').map(Number);
         const stand = new Group();
 
-        plot.near.forEach((firs, kind) => {
-            if (firs.length === 0) {
-                return;
+        for (const firs of [plot.near, plot.far]) {
+            if (!firs.length) {
+                continue;
             }
 
-            const mesh = new InstancedMesh(shapes[kind], modelled, firs.length);
+            const close = firs === plot.near;
+            const mesh = new InstancedMesh(close ? near : far, material, firs.length);
+            firs.forEach(({ position, seed }, instance) => {
+                const kind = Math.min(Math.floor(noise(seed * 3, 11) * FIRS.length * 1.15), FIRS.length - 1);
+                const size = 0.8 + noise(seed * 31, seed * 57) * 0.7;
+                const width = FIRS[kind].radius * 2.6 * size;
 
-            firs.forEach((fir, instance) => {
-                placement.position.set(...fir.position);
-                placement.rotation.set(
-                    (noise(fir.seed, 3) - 0.5) * 0.06,
-                    fir.seed * 61,
-                    (noise(fir.seed, 4) - 0.5) * 0.06,
-                );
-                placement.scale.set(fir.size, fir.size * fir.stretch, fir.size);
+                placement.position.set(...position);
+                placement.rotation.set((noise(seed, 3) - 0.5) * 0.08, seed * 61, (noise(seed, 4) - 0.5) * 0.08);
+                placement.scale.set(width, FIRS[kind].height * size * (0.9 + noise(seed * 13, 2) * 0.4), width);
                 placement.updateMatrix();
                 mesh.setMatrixAt(instance, placement.matrix);
-                mesh.setColorAt(instance, tint.setScalar(0.7 + noise(fir.seed * 7, 5) * 0.6));
+                const shade = 0.67 + noise(seed * 7, 5) * 0.6;
+                mesh.setColorAt(instance, tint.setRGB(shade * (0.8 + noise(seed, 7) * 0.55), shade, shade));
             });
 
-            mesh.castShadow = true;
-            stand.add(mesh);
-        });
-
-        if (plot.far.length > 0) {
-            const mesh = new InstancedMesh(card, pictured, plot.far.length);
-
-            plot.far.forEach((fir, instance) => {
-                const shape = FIRS[fir.kind];
-
-                placement.position.set(...fir.position);
-                placement.rotation.set(0, fir.seed * 61, 0);
-                placement.scale.set(
-                    shape.radius * 2.3 * fir.size,
-                    shape.height * fir.size * fir.stretch,
-                    shape.radius * 2.3 * fir.size,
-                );
-                placement.updateMatrix();
-                mesh.setMatrixAt(instance, placement.matrix);
-                mesh.setColorAt(instance, tint.setScalar(0.7 + noise(fir.seed * 7, 5) * 0.6));
-            });
-
+            mesh.castShadow = close;
             stand.add(mesh);
         }
 
@@ -491,47 +525,45 @@ export function buildFirs(path: RunnerPath, ground: Ground, clearings: Vec3[], d
         stands.push({ object: stand, centre: [(column + 0.5) * PLOT, (row + 0.5) * PLOT], radius: PLOT * 0.75 + 4 });
     }
 
-    return { group, stands };
+    return { group, stands, material };
 }
 
-/**
- * Ridges around the scenery, one behind the other. Each is its own mesh, so the sky can wash the far ones
- * out more than the near ones.
- */
+/** Undulating, overlapping skylines. Darker at the crest, fading into the colour of the mist at their feet. */
 export function buildRidges(ground: Ground) {
-    return [150, 300, 480].map((away, ring) => {
-        const parts: BufferGeometry[] = [];
-        const peaks = 26 + ring * 8;
+    const steps = 384;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const faces: number[] = [];
 
-        for (let index = 0; index < peaks; index++) {
-            const turn = (index / peaks) * Math.PI * 2 + noise(index, ring) * 0.2;
-            const distance = ground.reach + away + noise(index, ring + 9) * 90;
-            const [radius, height] = [
-                70 + noise(index, ring + 17) * 110,
-                (26 + noise(index, ring + 23) * 60) * (1 + ring * 0.45),
-            ];
+    for (let ring = 0; ring < 3; ring++) {
+        const radius = ground.reach + 110 + ring * 155;
+        const shade = 0.47 + ring * 0.155;
 
-            parts.push(
-                part(
-                    new ConeGeometry(radius, height, 4 + Math.floor(noise(index, ring + 29) * 3)),
-                    PALETTE.ridge,
-                    new Matrix4()
-                        .makeTranslation(
-                            ground.centre[0] + Math.cos(turn) * distance,
-                            ground.plain + height / 2 - 6,
-                            ground.centre[2] + Math.sin(turn) * distance,
-                        )
-                        .multiply(new Matrix4().makeRotationY(noise(index, ring + 31) * 6)),
-                ),
-            );
+        for (let i = 0; i <= steps; i++) {
+            const angle = (i / steps) * Math.PI * 2;
+            const [x, z] = [Math.cos(angle), Math.sin(angle)];
+            const hill = drift(x * 6 + ring * 32, z * 6);
+            const height = 18 + ring * 17 + hill * (33 + ring * 18) + noise(i % steps, ring) * 7;
+            const index = positions.length / 3;
+
+            for (const y of [0, height]) {
+                positions.push(ground.centre[0] + x * radius, ground.plain + y, ground.centre[2] + z * radius);
+            }
+            colors.push(1, 1, 1, shade * 0.83, shade, shade * 1.1);
+
+            if (i < steps) {
+                faces.push(index, index + 2, index + 1, index + 1, index + 2, index + 3);
+            }
         }
+    }
 
-        // Too far for the fog to treat them like the rest: their haze is set by the sky instead.
-        return new Mesh(
-            mergeGeometries(parts),
-            new MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false }),
-        );
-    });
+    const geometry = new BufferGeometry();
+
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    geometry.setIndex(faces);
+
+    return new Mesh(geometry, new MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false }));
 }
 
 /** Banks of mist lying among the firs, which take the colour of the horizon. */
@@ -544,8 +576,9 @@ export function buildMist(path: RunnerPath, ground: Ground) {
         fog: false,
     });
     const group = new Group();
+    const stands: Stand[] = [];
 
-    for (let distance = 10; distance < path.points.length - 10; distance += 13) {
+    for (let distance = 10; distance < path.points.length - 10; distance += 18) {
         const side = noise(distance, 71) > 0.5 ? 1 : -1;
         const [x, , z] = beside(path, distance, side * (20 + noise(distance, 73) * 38));
         const bank = new Sprite(material);
@@ -553,9 +586,10 @@ export function buildMist(path: RunnerPath, ground: Ground) {
         bank.position.set(x, ground.heightAt(x, z) + 1.6 + noise(distance, 79) * 1.6, z);
         bank.scale.set(46 + noise(distance, 83) * 40, 5 + noise(distance, 89) * 4, 1);
         group.add(bank);
+        stands.push({ object: bank, centre: [x, z], radius: bank.scale.x / 2 });
     }
 
-    return { group, material };
+    return { group, material, stands };
 }
 
 /** A soft halo around something that shines, brighter than the scene's lighting alone would make it. */
@@ -588,7 +622,7 @@ export interface Arch {
  * An inflatable arch across the path at `distance`, as at a real start line: guyed and weighted, a timing mat
  * under it and barriers leading up to it.
  */
-export function buildArch(path: RunnerPath, distance: number, lit: boolean, logo: HTMLImageElement | null): Arch {
+export function buildArch(path: RunnerPath, distance: number, lit: boolean, skin: CanvasTexture): Arch {
     const [radius, tube, leg] = [3.7, 0.55, 1.7];
     const spine: Vector3[] = [new Vector3(radius, 0, 0), new Vector3(radius, leg * 0.5, 0)];
 
@@ -600,10 +634,9 @@ export function buildArch(path: RunnerPath, distance: number, lit: boolean, logo
 
     spine.push(new Vector3(-radius, leg * 0.5, 0), new Vector3(-radius, 0, 0));
 
-    const skin = archSkin(logo);
     const body = new Mesh(
         new TubeGeometry(new CatmullRomCurve3(spine, false, 'catmullrom', 0.15), 72, tube, 16),
-        new MeshLambertMaterial({ map: skin, bumpMap: skin, bumpScale: 1.5 }),
+        new MeshLambertMaterial({ map: skin, emissiveMap: skin, emissive: '#ffebe0', emissiveIntensity: 0.38 }),
     );
     const fittings: BufferGeometry[] = [
         part(new BoxGeometry(radius * 2 - 0.4, 0.03, 1.1), '#1b1b1f', new Matrix4().makeTranslation(0, 0.02, 0), false),
@@ -663,7 +696,7 @@ export function buildArch(path: RunnerPath, distance: number, lit: boolean, logo
             const turn = (index / 16) * Math.PI;
 
             string.push(
-                new IcosahedronGeometry(0.09, 1).applyMatrix4(
+                new IcosahedronGeometry(0.09, 0).applyMatrix4(
                     new Matrix4().makeTranslation(
                         Math.cos(turn) * (radius - tube - 0.1),
                         leg + Math.sin(turn) * (radius - tube - 0.1),
@@ -684,7 +717,7 @@ export function buildArch(path: RunnerPath, distance: number, lit: boolean, logo
     }
 
     group.traverse((child) => {
-        child.castShadow = child instanceof Mesh;
+        child.castShadow = child instanceof Mesh && !(child.material instanceof MeshBasicMaterial);
     });
     place(group, path, distance, 0);
 
@@ -728,15 +761,28 @@ export function buildProp(
     }
 
     if (kind === 'lanterns') {
-        for (let index = 0; index < 8; index++) {
-            const lantern = hangingLantern(material);
-            const halo = glow(PALETTE.bulb, 2.4);
+        const count = 8;
+        const lantern = new Object3D();
+        const bodies = new InstancedMesh(lanternFrame(), material, count);
+        const flames = new InstancedMesh(
+            new CylinderGeometry(0.075, 0.085, 0.26, 10).translate(0, 1.32, 0),
+            new MeshBasicMaterial({ color: '#ffe2ad' }),
+            count,
+        );
+        const light = glow(PALETTE.bulb, 2.4);
+
+        group.add(bodies, flames);
+        lights.push(light.material);
+        for (let index = 0; index < count; index++) {
+            const halo = light.clone();
 
             place(lantern, path, stop + 6.5 + index * 3.1, index % 2 === 0 ? 2.75 : -2.75);
             lantern.rotation.y += (index % 2 === 0 ? Math.PI : 0) + (noise(index, 8) - 0.5) * 0.4;
             halo.position.copy(lantern.position).setY(lantern.position.y + 1.32);
-            lights.push(halo.material);
-            group.add(lantern, halo);
+            lantern.updateMatrix();
+            bodies.setMatrixAt(index, lantern.matrix);
+            flames.setMatrixAt(index, lantern.matrix);
+            group.add(halo);
         }
 
         const warmth = new PointLight(PALETTE.bulb, 0, 26, 1.5);
@@ -765,7 +811,7 @@ export function buildProp(
     }
 
     group.traverse((child) => {
-        child.castShadow = child instanceof Mesh;
+        child.castShadow = child instanceof Mesh && !(child.material instanceof MeshBasicMaterial);
     });
 
     return { group, clearings, lights, lamps };
@@ -807,173 +853,123 @@ function stand(object: Object3D, path: RunnerPath, stop: number, ahead: number, 
 interface Fir {
     position: Vec3;
     seed: number;
-    kind: number;
-    size: number;
-    stretch: number;
 }
 
-/** The firs of this forest: an old one, a slender one and a young one. */
 const FIRS = [
-    { tiers: 11, radius: 2.1, height: 12 },
-    { tiers: 9, radius: 1.5, height: 9 },
-    { tiers: 6, radius: 1.4, height: 5 },
+    { radius: 2.1, height: 12 },
+    { radius: 1.5, height: 9 },
+    { radius: 1.4, height: 5 },
 ];
-/** The forest is cut into squares this wide, each drawn or skipped as a whole. */
-const PLOT = 48;
+const PLOT = 56;
 
-/**
- * A fir modelled as the eye reads one up close: a bare foot of trunk with dead stubs, then skirts of branches,
- * each a ring of boughs that droop to pointed tips with gaps between them, no two skirts quite alike.
- */
-function modelledFir(tiers: number, radius: number, height: number, kind: number) {
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const [dark, mid, light] = PALETTE.fir.map((tone) => new Color(tone));
-    const bare = height * 0.13;
-    const rise = (height - bare) / tiers;
-    const boughs = 7;
-
-    const corner = (point: Vec3, tone: Color) => {
-        positions.push(...point);
-        colors.push(tone.r, tone.g, tone.b);
-    };
-
-    for (let tier = 0; tier < tiers; tier++) {
-        const share = tier / tiers;
-        const reach = radius * (1 - share) ** 0.85 * (0.86 + noise(tier, kind + 40) * 0.28) + 0.12;
-        const top = bare + rise * (tier + 1.55);
-        const turn = tier * 0.9 + noise(tier, kind + 41) * 0.6;
-        const rim: Vec3[] = [];
-
-        for (let step = 0; step < boughs * 2; step++) {
-            const angle = turn + (step / (boughs * 2)) * Math.PI * 2;
-            const tip = step % 2 === 0;
-            const out = reach * (tip ? 0.9 + noise(step, tier * 7 + kind) * 0.25 : 0.5);
-            // Tips hang lower than the hollows between them, the lower skirts most of all.
-            const drop = rise * (tip ? 1.75 + (1 - share) * 0.5 + noise(step, tier * 3 + kind) * 0.4 : 1.2);
-
-            rim.push([Math.cos(angle) * out, top - drop, Math.sin(angle) * out]);
-        }
-
-        for (let step = 0; step < rim.length; step++) {
-            corner([0, top, 0], light);
-            corner(rim[step], step % 2 === 0 ? dark : mid);
-            corner(rim[(step + 1) % rim.length], step % 2 === 0 ? mid : dark);
-        }
-    }
-
-    const needles = new BufferGeometry();
-
-    needles.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-    needles.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
-    needles.computeVertexNormals();
-
-    const wood = [
-        part(
-            new CylinderGeometry(0.05, 0.085 + radius * 0.07, height * 0.94, 6),
-            PALETTE.trunk,
-            new Matrix4().makeTranslation(0, height * 0.47, 0),
-        ),
-    ];
-
-    for (let stub = 0; stub < 4; stub++) {
-        const angle = stub * 1.9 + kind;
-        const y = bare * (0.45 + stub * 0.2);
-
-        wood.push(strut([0, y, 0], [Math.cos(angle) * 0.55, y + 0.08, Math.sin(angle) * 0.55], 0.018, PALETTE.trunk));
-    }
-
-    return mergeGeometries([needles, ...wood.map((piece) => piece.deleteAttribute('uv'))]);
-}
-
-/** Two upright squares crossed at right angles, a metre wide and tall, each drawn from both sides. */
-function firCard() {
+/** Both shapes use the same picture. Near the track each half is turned and shaded separately. */
+function firCrown(close: boolean) {
     const positions: number[] = [];
     const uvs: number[] = [];
-    const normals: number[] = [];
+    const colors: number[] = [];
+    const faces: number[] = [];
+    const fans = close ? 6 : 2;
 
-    for (const [x, z] of [
-        [0.5, 0],
-        [0, 0.5],
-    ]) {
-        const corners: [number, number, number, number, number][] = [
-            [-x, 0, -z, 0, 0],
-            [x, 0, z, 1, 0],
-            [x, 1, z, 1, 1],
-            [-x, 1, -z, 0, 1],
-        ];
+    for (let fan = 0; fan < fans; fan++) {
+        const angle = close ? (fan * Math.PI) / 3 + noise(fan, 12) * 0.28 : (fan * Math.PI) / 2;
+        const height = close ? 0.89 + 0.11 * noise(fan, 45) : 1;
+        const width = close ? 0.82 + 0.18 * noise(fan, 6) : 1;
+        const index = positions.length / 3;
+        const side = fan % 2 === 0 ? 1 : -1;
+        const shade = close ? 0.75 + noise(fan, 17) * 0.5 : 1;
 
-        for (const face of [
-            [0, 1, 2, 0, 2, 3],
-            [0, 2, 1, 0, 3, 2],
-        ]) {
-            for (const index of face) {
-                const [px, py, pz, u, v] = corners[index];
+        for (const y of [0, 1]) {
+            for (const edge of [close ? 0 : -0.5, 0.5]) {
+                const offset = edge * width;
+                const tone = shade * (y ? 1.35 : 0.65);
 
-                positions.push(px, py, pz);
-                uvs.push(u, v);
-                // Lit as the ground is, whichever way the picture faces.
-                normals.push(0, 1, 0);
+                positions.push(Math.cos(angle) * offset, y * height, Math.sin(angle) * offset);
+                uvs.push(0.5 + side * edge, y);
+                colors.push(tone, tone, tone);
             }
         }
+
+        faces.push(index, index + 1, index + 2, index + 1, index + 3, index + 2);
     }
 
     const geometry = new BufferGeometry();
 
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
     geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
-    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
+    geometry.setIndex(faces);
 
     return geometry;
 }
 
-/** The picture of a fir that stands in for the far ones: the same skirts and colours as the modelled trees. */
-function firPicture() {
+/** Draw the silhouette down to sprays of needles once, instead of modelling every bough on every tree. */
+function firPicture(detail: Detail) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     const next = sequence(31);
-    const [width, height, tiers] = [256, 512, 11];
 
-    canvas.width = width;
-    canvas.height = height;
+    const scale = detail.fineTextures ? 1 : 0.5;
+    canvas.width = 512 * scale;
+    canvas.height = 1024 * scale;
 
     if (context) {
-        const [middle, foot] = [width / 2, height * 0.87];
-        const rise = (foot - 6) / tiers;
+        context.scale(scale, scale);
+        const branch = (x: number, y: number, dx: number, dy: number, thick: number, color: string) => {
+            context.fillStyle = color;
+            context.beginPath();
+            context.moveTo(x - thick * 0.4, y - thick);
+            context.lineTo(x + dx, y + dy);
+            context.lineTo(x + thick * 0.4, y + thick);
+            context.fill();
+        };
 
         context.fillStyle = PALETTE.trunk;
-        context.fillRect(middle - 5, foot - 20, 10, height - foot + 20);
+        context.beginPath();
+        context.moveTo(244, 1024);
+        context.lineTo(256, 2);
+        context.lineTo(268, 1024);
+        context.fill();
 
-        for (let tier = tiers - 1; tier >= 0; tier--) {
-            const share = (tiers - 1 - tier) / tiers;
-            const reach = (width / 2 - 6) * (1 - share) ** 0.85 * (0.88 + next() * 0.2) + 7;
-            const top = 6 + rise * tier * 0.94;
-            const bottom = top + rise * 2.1;
-            const shade = context.createLinearGradient(0, top, 0, bottom);
+        for (const side of [-1, 1]) {
+            for (let layer = 37; layer >= 0; layer--) {
+                const share = (layer + next()) / 38;
+                const y = 8 + share * 777;
+                const length = (13 + share ** 0.8 * 205) * (0.47 + next() * 0.53);
+                const drop = length * (0.18 + next() * 0.58);
+                const shade = PALETTE.fir[Math.floor(next() * PALETTE.fir.length)];
 
-            shade.addColorStop(0, PALETTE.fir[2]);
-            shade.addColorStop(0.55, PALETTE.fir[1]);
-            shade.addColorStop(1, PALETTE.fir[0]);
-            context.fillStyle = shade;
-            context.beginPath();
-            context.moveTo(middle, top);
+                branch(256, y, side * length, drop, 2 + share * 3, PALETTE.trunk);
+                for (let twig = 0; twig < 23; twig++) {
+                    const along = twig / 23;
+                    const x = 256 + side * along * length;
+                    const base = y + along * drop;
+                    const reach = (8 + length * 0.25) * (1 - 0.5 * along) * (0.45 + next() * 0.75);
+                    const hang = (next() - 0.24) * reach * 2;
+                    const color = next() < 0.65 ? shade : PALETTE.fir[0];
 
-            for (let step = 0; step <= 10; step++) {
-                const x = middle + reach - (step / 10) * reach * 2;
-                const tip = step % 2 === 0;
+                    branch(x, base, side * reach, hang, 4 + share * 6, color);
+                    for (let spray = 0; spray < 6; spray++) {
+                        const t = spray / 6;
+                        const dx = side * reach * (0.1 + next() * 0.45);
+                        const dy = reach * (next() - 0.25);
 
-                context.lineTo(x + (next() - 0.5) * 5, bottom - (tip ? 0 : rise * 0.55) + next() * rise * 0.25);
+                        branch(
+                            x + side * reach * t,
+                            base + hang * t,
+                            dx,
+                            dy,
+                            2 + next() * 4,
+                            spray % 3 ? color : shade,
+                        );
+                    }
+                }
             }
-
-            context.closePath();
-            context.fill();
         }
     }
 
     const texture = new CanvasTexture(canvas);
 
     texture.colorSpace = SRGBColorSpace;
-    texture.anisotropy = 4;
 
     return texture;
 }
@@ -1007,6 +1003,7 @@ function featherFlag(flag: RaceFlag, emblem: HTMLImageElement | null, material: 
     }
 
     const group = new Group();
+    const print = flagCloth(flag, emblem);
 
     group.add(
         new Mesh(
@@ -1021,14 +1018,23 @@ function featherFlag(flag: RaceFlag, emblem: HTMLImageElement | null, material: 
             ]),
             material,
         ),
-        new Mesh(sail, new MeshLambertMaterial({ map: flagCloth(flag, emblem), side: DoubleSide })),
+        new Mesh(
+            sail,
+            new MeshLambertMaterial({
+                map: print,
+                emissiveMap: print,
+                emissive: '#ffffff',
+                emissiveIntensity: 0.35,
+                side: DoubleSide,
+            }),
+        ),
     );
 
     return group;
 }
 
 /** A storm lantern hanging from a crook on a wooden stake. */
-function hangingLantern(material: Material) {
+function lanternFrame() {
     const parts = [
         part(new CylinderGeometry(0.035, 0.05, 1.75, 6), '#4a3a2a', new Matrix4().makeTranslation(0, 0.875, 0), false),
         strut([0, 1.72, 0], [0.3, 1.8, 0], 0.014, '#2b2b30'),
@@ -1050,15 +1056,7 @@ function hangingLantern(material: Material) {
         parts.push(strut([x, 1.18, z], [x, 1.46, z], 0.007, '#2b2b30'));
     }
 
-    const group = new Group();
-    const flame = new Mesh(new CylinderGeometry(0.075, 0.085, 0.26, 10), new MeshBasicMaterial({ color: '#ffe2ad' }));
-
-    flame.position.set(0.3, 1.32, 0);
-    group.add(new Mesh(mergeGeometries(parts), material), flame);
-    // The halo and the light sit over the stake's foot: the lantern is turned so it hangs there.
-    group.children.forEach((child) => child.position.setX(child.position.x - 0.3));
-
-    return group;
+    return mergeGeometries(parts).translate(-0.3, 0, 0);
 }
 
 /** A canopy over a trestle table of cups, water and oranges, with its sign: a refreshment point. */
@@ -1178,7 +1176,7 @@ function refreshmentStand(material: Material) {
     for (let orange = 0; orange < 9; orange++) {
         parts.push(
             part(
-                new IcosahedronGeometry(0.055, 1),
+                new IcosahedronGeometry(0.055, 0),
                 '#e8862a',
                 new Matrix4().makeTranslation(0.76 + (orange % 3) * 0.14, 0.99, 0.87 + Math.floor(orange / 3) * 0.13),
                 false,
@@ -1245,7 +1243,7 @@ function strut(from: Vec3, to: Vec3, radius: number, color: ColorRepresentation)
     const along = end.clone().sub(start);
 
     return part(
-        new CylinderGeometry(radius, radius, along.length(), 6),
+        new CylinderGeometry(radius, radius, along.length(), 5, 1, true),
         color,
         new Matrix4().compose(
             start.clone().add(end).multiplyScalar(0.5),
@@ -1258,7 +1256,7 @@ function strut(from: Vec3, to: Vec3, radius: number, color: ColorRepresentation)
 
 /** Pixels of an arch's skin per metre, along the arch and around its tube, and the printed logo's height in metres. */
 const SKIN = { along: 136, around: 74 };
-const LOGO_HEIGHT = 1.5;
+const LOGO_HEIGHT = 1.14;
 
 /** The material of what is manufactured: coloured per vertex like the rest, but rounded where it is round. */
 function roundedMaterial() {
@@ -1266,7 +1264,7 @@ function roundedMaterial() {
 }
 
 /** The skin of an inflatable arch: the event's red, sewn in panels, its name and its logo printed along it. */
-function archSkin(logo: HTMLImageElement | null) {
+export function archSkin(logo: HTMLImageElement | null) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
 
@@ -1274,7 +1272,13 @@ function archSkin(logo: HTMLImageElement | null) {
     canvas.height = 256;
 
     if (context) {
-        context.fillStyle = PALETTE.brand;
+        const fabric = context.createLinearGradient(0, 0, 0, canvas.height);
+
+        fabric.addColorStop(0.25, '#570709');
+        fabric.addColorStop(0.44, '#cc1916');
+        fabric.addColorStop(0.54, '#b00c0f');
+        fabric.addColorStop(0.75, '#5e0606');
+        context.fillStyle = fabric;
         context.fillRect(0, 0, canvas.width, canvas.height);
 
         for (let seam = 0; seam <= 16; seam++) {
@@ -1289,10 +1293,10 @@ function archSkin(logo: HTMLImageElement | null) {
         context.textBaseline = 'middle';
 
         // The event's name up both sides.
-        context.font = '800 112px "Barlow Condensed", "Arial Narrow", sans-serif';
+        context.font = '800 90px "Barlow Condensed", "Arial Narrow", sans-serif';
 
         for (const along of [0.275, 0.725]) {
-            context.fillText('LA PERDRILAISE', canvas.width * along, canvas.height * 0.51);
+            context.fillText('LA PERDRILAISE', canvas.width * along, canvas.height * 0.51, canvas.width * 0.32);
         }
 
         if (logo) {
@@ -1306,7 +1310,7 @@ function archSkin(logo: HTMLImageElement | null) {
 
             context.fillStyle = '#ffffff';
             context.beginPath();
-            context.roundRect(x - 12, y - 5, width + 24, height + 10, 10);
+            context.rect(x - 12, y - 5, width + 24, height + 10);
             context.fill();
             context.drawImage(logo, x, y, width, height);
         }
@@ -1315,7 +1319,7 @@ function archSkin(logo: HTMLImageElement | null) {
     const texture = new CanvasTexture(canvas);
 
     texture.colorSpace = SRGBColorSpace;
-    texture.anisotropy = 8;
+    texture.anisotropy = 4;
 
     return texture;
 }
@@ -1345,7 +1349,7 @@ function flagCloth(flag: RaceFlag, emblem: HTMLImageElement | null) {
 
             context.fillStyle = '#ffffff';
             context.beginPath();
-            context.roundRect(x - 5, y - 5, width + 10, height + 10, 6);
+            context.rect(x - 5, y - 5, width + 10, height + 10);
             context.fill();
             context.drawImage(emblem, x, y, width, height);
         }
@@ -1492,54 +1496,69 @@ function sequence(seed: number) {
     };
 }
 
-function tiling(canvas: HTMLCanvasElement) {
+function tiling(canvas: HTMLCanvasElement, detail: Detail) {
     const texture = new CanvasTexture(canvas);
 
     texture.wrapS = texture.wrapT = RepeatWrapping;
+    texture.anisotropy = detail.fineTextures ? 4 : 2;
     texture.colorSpace = SRGBColorSpace;
-    texture.anisotropy = 8;
 
     return texture;
 }
 
+/** Only repeat marks that cross an edge, with the same shape on both sides of the seam. */
+function speckle(
+    context: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    radius: number,
+    aspect: number,
+    angle: number,
+) {
+    const { width, height } = context.canvas;
+
+    for (let u = x + radius > width ? x - width : x; u < width + radius; u += width) {
+        for (let v = y + radius > height ? y - height : y; v < height + radius; v += height) {
+            context.beginPath();
+            context.ellipse(u, v, radius, radius * aspect, angle, 0, Math.PI * 2);
+            context.fill();
+        }
+    }
+}
+
 /** Speckled light and dark, to break up the ground's colour and give its surface a grain up close. */
-function soilTexture() {
+function soilTexture(detail: Detail) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     const next = sequence(7);
 
-    canvas.width = canvas.height = 512;
+    const size = detail.fineTextures ? 512 : 256;
+    canvas.width = canvas.height = size;
 
     if (context) {
         context.fillStyle = '#c9c9c9';
-        context.fillRect(0, 0, 512, 512);
+        context.fillRect(0, 0, size, size);
 
         for (let mark = 0; mark < 9000; mark++) {
-            const [x, y, size, shade] = [next() * 512, next() * 512, 1 + next() * next() * 9, next()];
+            const [x, y, radius, shade] = [
+                next() * size,
+                next() * size,
+                ((1 + next() * next() * 9) * size) / 512,
+                next(),
+            ];
 
             context.fillStyle =
                 shade > 0.5 ? `rgba(255, 255, 255, ${0.05 + next() * 0.16})` : `rgba(0, 0, 0, ${0.05 + next() * 0.2})`;
 
-            // Drawn again across each edge, so the tile repeats without a seam.
-            for (const [dx, dy] of [
-                [0, 0],
-                [512, 0],
-                [-512, 0],
-                [0, 512],
-                [0, -512],
-            ]) {
-                context.beginPath();
-                context.ellipse(x + dx, y + dy, size, size * (0.3 + next() * 0.5), next() * Math.PI, 0, Math.PI * 2);
-                context.fill();
-            }
+            speckle(context, x, y, radius, 0.2 + next() * 0.48, next() * Math.PI);
         }
     }
 
-    return tiling(canvas);
+    return tiling(canvas, detail);
 }
 
 /** Gravel across the width of the path: stones, two darker ruts, a little grass down the middle, ragged edges. */
-function gravelTexture() {
+function gravelTexture(detail: Detail) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     const next = sequence(19);
@@ -1566,19 +1585,28 @@ function gravelTexture() {
             context.fillRect(0, 0, width, height);
         }
 
-        for (let pebble = 0; pebble < 7000; pebble++) {
-            const [x, y, size, shade] = [next() * width, next() * height, 0.6 + next() * next() * 3.4, next()];
+        // Clumps of fine grit break up the ruts before the larger stones go on top.
+        for (let patch = 0; patch < 520; patch++) {
+            const x = next() * width;
+            const y = next() * height;
+
+            context.fillStyle = next() > 0.45 ? 'rgba(230,197,158,0.07)' : 'rgba(47,32,28,0.07)';
+            speckle(context, x, y, next() * 18 + 4, 0.28 + next() * 0.45, next() * Math.PI);
+            context.fillStyle = next() > 0.5 ? 'rgba(238,222,190,0.31)' : 'rgba(39,30,27,0.31)';
+            for (let grain = 0; grain < 27; grain++) {
+                context.fillRect(x + next() * 17 - 9, (y + next() * 22) % height, 1 + next(), 1);
+            }
+        }
+
+        for (let pebble = 0; pebble < 5800; pebble++) {
+            const [x, y, size, shade] = [next() * width, next() * height, 0.5 + next() * next() * 2.45, next()];
 
             context.fillStyle =
                 shade > 0.55
-                    ? `rgba(236, 226, 208, ${0.15 + next() * 0.4})`
-                    : `rgba(48, 40, 32, ${0.12 + next() * 0.35})`;
+                    ? `rgba(236, 226, 208, ${0.09 + next() * 0.34})`
+                    : `rgba(48, 40, 32, ${0.1 + next() * 0.27})`;
 
-            for (const dy of [0, height, -height]) {
-                context.beginPath();
-                context.ellipse(x, y + dy, size, size * (0.5 + next() * 0.5), next() * Math.PI, 0, Math.PI * 2);
-                context.fill();
-            }
+            speckle(context, x, y, size, 0.35 + next() * 0.6, next() * Math.PI);
         }
 
         // The edges are rubbed out unevenly, in a pattern that comes round with the tile.
@@ -1610,47 +1638,58 @@ function gravelTexture() {
         }
     }
 
-    return tiling(canvas);
+    return tiling(canvas, detail);
 }
 
-/** A clump of blades. Their normals point up, so grass takes the light as the ground under it does. */
+/** A wisp of grass. The roots start below ground so they stay planted on slopes. */
 function tuft() {
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const normals: number[] = [];
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    const next = sequence(63);
 
-    for (let blade = 0; blade < 7; blade++) {
-        const turn = blade * 2.4;
-        const [away, lean, tall] = [
-            0.03 + noise(blade, 1) * 0.1,
-            0.06 + noise(blade, 2) * 0.14,
-            0.22 + noise(blade, 3) * 0.3,
-        ];
-        const [x, z] = [Math.cos(turn) * away, Math.sin(turn) * away];
-        const [sideX, sideZ] = [-Math.sin(turn) * 0.022, Math.cos(turn) * 0.022];
+    canvas.width = 256;
+    canvas.height = 128;
 
-        positions.push(
-            x - sideX,
-            0,
-            z - sideZ,
-            x + sideX,
-            0,
-            z + sideZ,
-            x + Math.cos(turn) * lean,
-            tall,
-            z + Math.sin(turn) * lean,
-        );
-        colors.push(0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 1.15, 1.15, 1.15);
-        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+    if (context) {
+        for (let blade = 0; blade < 95; blade++) {
+            const x = 36 + next() * 184;
+            const lean = (x - 128) * 0.3 + (next() - 0.5) * 58;
+            const tip = 6 + next() * 54 + Math.abs(x - 128) * 0.52;
+
+            context.fillStyle = next() < 0.1 ? '#fff1be' : next() < 0.5 ? '#d2d2c8' : '#f5f5eb';
+            context.beginPath();
+            context.moveTo(x, 128);
+            context.quadraticCurveTo(x + lean * 0.25, tip + 10, x + lean, tip);
+            context.quadraticCurveTo(x + lean * 0.25 + 2.5, tip + 10, x + 4, 128);
+            context.fill();
+        }
     }
 
-    const geometry = new BufferGeometry();
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
 
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    // Three outward faces share upward normals. A double-sided plane flips its normal on the back,
+    // leaving half the grass black in the headlamp.
+    const front = new PlaneGeometry(1.18, 0.49).translate(0, 0.115, 0.035);
+    const geometry = mergeGeometries([
+        front,
+        front.clone().rotateY((2 * Math.PI) / 3),
+        front.clone().rotateY((-2 * Math.PI) / 3),
+    ]);
+    const normal = geometry.getAttribute('normal');
+    const colors: number[] = [];
+
+    for (let index = 0; index < normal.count; index++) {
+        const shade = geometry.getAttribute('uv').getY(index) ? 1.4 : 0.05;
+
+        colors.push(shade, shade, shade);
+        normal.setXYZ(index, 0, 1, 0);
+    }
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
-    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
 
-    return geometry;
+    const material = new MeshLambertMaterial({ map: texture, alphaTest: 0.32, vertexColors: true });
+
+    return { geometry, material };
 }
 
 /** A stone: a ball knocked out of round, smooth enough to look worn. */

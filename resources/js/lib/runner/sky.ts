@@ -2,13 +2,11 @@ import {
     BackSide,
     BufferAttribute,
     BufferGeometry,
-    CircleGeometry,
     Color,
     DirectionalLight,
     Fog,
     HemisphereLight,
     Mesh,
-    MeshBasicMaterial,
     Points,
     PointsMaterial,
     ShaderMaterial,
@@ -17,6 +15,8 @@ import {
     Vector3,
 } from 'three';
 import type { Camera, Scene } from 'three';
+
+import { ease } from './timeline';
 
 /** The sky and its light at one moment of the run. `at` goes from 0, at the start line, to 1, at the finish. */
 interface Moment {
@@ -42,24 +42,24 @@ interface Moment {
 const DAY: Moment[] = [
     {
         at: 0,
-        zenith: '#3f6079',
-        horizon: '#b4c2c4',
-        sight: 215,
-        sun: '#ffe4bd',
+        zenith: '#184561',
+        horizon: '#a5bcbc',
+        sight: 164,
+        sun: '#ffc578',
         sunlight: 3.0,
-        sunHeight: 30,
-        skylight: '#b7c5cf',
+        sunHeight: 16,
+        skylight: '#adccdf',
         groundlight: '#4a5a40',
-        ambient: 2.1,
+        ambient: 2.25,
         moonlight: 0,
         stars: 0,
         headlamp: 0,
     },
     {
         at: 0.36,
-        zenith: '#324760',
-        horizon: '#c8aa86',
-        sight: 205,
+        zenith: '#1d395a',
+        horizon: '#d8b092',
+        sight: 155,
         sun: '#ffca8c',
         sunlight: 3.0,
         sunHeight: 12,
@@ -72,12 +72,12 @@ const DAY: Moment[] = [
     },
     {
         at: 0.54,
-        zenith: '#28304d',
-        horizon: '#de8748',
-        sight: 190,
+        zenith: '#252753',
+        horizon: '#f49059',
+        sight: 142,
         sun: '#ff9646',
         sunlight: 2.8,
-        sunHeight: 4.5,
+        sunHeight: 7,
         skylight: '#dc9c6c',
         groundlight: '#281e17',
         ambient: 1.3,
@@ -87,9 +87,9 @@ const DAY: Moment[] = [
     },
     {
         at: 0.72,
-        zenith: '#141833',
-        horizon: '#873c3d',
-        sight: 160,
+        zenith: '#161d46',
+        horizon: '#ac5154',
+        sight: 120,
         sun: '#ff5636',
         sunlight: 0.6,
         sunHeight: -3,
@@ -103,7 +103,7 @@ const DAY: Moment[] = [
     {
         at: 0.87,
         zenith: '#04060f',
-        horizon: '#0b1022',
+        horizon: '#27345b',
         sight: 115,
         sun: '#ff5636',
         sunlight: 0,
@@ -118,7 +118,7 @@ const DAY: Moment[] = [
     {
         at: 1,
         zenith: '#03050c',
-        horizon: '#090d1c',
+        horizon: '#1b2949',
         sight: 105,
         sun: '#ff5636',
         sunlight: 0,
@@ -132,10 +132,12 @@ const DAY: Moment[] = [
     },
 ];
 
+/** The last turn of the sun before it slips behind the hills. */
+export const SUNSET_AT = 0.56;
 const DOME_RADIUS = 1500;
-const HEADLAMP_CANDELA = 120;
-const MOON_HEIGHT = 34;
-const SHADOW_REACH = 60;
+const HEADLAMP_CANDELA = 86;
+const MOON_HEIGHT = 15;
+const SHADOW_REACH = 37;
 
 export interface Sky {
     /** Sets the sky, the lights and the fog for a moment of the run, around where the camera now stands. */
@@ -146,25 +148,35 @@ export interface Sky {
     darkness: () => number;
     /** The colour of the horizon and of the fog, for what must melt into them. Changes with each update. */
     horizon: Color;
+    /** Diffuse tint for the forest, shared by every tree. */
+    foliage: Color;
 }
 
 /**
  * Builds the sky into the scene. The sun sets in `sunset`, a compass-like direction on the ground chosen so the
  * runner faces it at dusk, and the moon rises in `moonrise`.
  */
-export function buildSky(scene: Scene, camera: Camera, sunset: [number, number], moonrise: [number, number]): Sky {
+export function buildSky(
+    scene: Scene,
+    camera: Camera,
+    afternoon: [number, number],
+    sunset: [number, number],
+    moonrise: [number, number],
+): Sky {
     const dome = new Mesh(
         new SphereGeometry(DOME_RADIUS, 24, 12),
         new ShaderMaterial({
             side: BackSide,
             depthWrite: false,
-            depthTest: false,
+            depthTest: true,
             fog: false,
             uniforms: {
                 zenith: { value: new Color() },
                 horizon: { value: new Color() },
                 glow: { value: new Color() },
                 towardsSun: { value: new Vector3() },
+                towardsMoon: { value: new Vector3() },
+                darkness: { value: 0 },
             },
             vertexShader: `
                 varying vec3 vDirection;
@@ -179,14 +191,22 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
                 uniform vec3 horizon;
                 uniform vec3 glow;
                 uniform vec3 towardsSun;
+                uniform vec3 towardsMoon;
+                uniform float darkness;
                 varying vec3 vDirection;
 
                 void main() {
                     vec3 direction = normalize(vDirection);
                     float height = max(direction.y, 0.0);
-                    vec3 color = mix(horizon, zenith, pow(height, 0.5));
+                    vec3 color = mix(horizon, zenith, min(1.0, sqrt(height * 2.0)));
 
-                    color += glow * pow(max(dot(direction, towardsSun), 0.0), 3.0) * (1.0 - height * 0.6);
+                    // A broad scattering lobe and a tight corona, with no bloom pass or render target.
+                    float sun = max(0.0, 1.0 - dot(direction, towardsSun));
+                    float moon = max(0.0, 1.0 - dot(direction, towardsMoon));
+                    color += glow * (0.57 / (1.0 + 24.0 * sun) + 1.14 / (1.0 + 500.0 * sun));
+                    color += glow * (1.0 - smoothstep(0.00015, 0.00021, sun)) * 3.0;
+                    color += darkness * vec3(0.44, 0.65, 1.0) * (0.08 / (1.0 + 110.0 * moon)
+                        + 0.33 / (1.0 + 1900.0 * moon) + 1.5 * (1.0 - smoothstep(0.00016, 0.0002, moon)));
                     gl_FragColor = vec4(color, 1.0);
 
                     #include <colorspace_fragment>
@@ -194,21 +214,15 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
             `,
         }),
     );
-    dome.renderOrder = -2;
+    // Shade only the sky pixels left uncovered by the opaque scenery.
+    dome.renderOrder = 2;
     dome.frustumCulled = false;
-
-    const sun = new Mesh(new CircleGeometry(30, 24), new MeshBasicMaterial({ fog: false, depthWrite: false }));
-    const moon = new Mesh(
-        new CircleGeometry(22, 24),
-        new MeshBasicMaterial({ color: '#eef1ff', fog: false, depthWrite: false, transparent: true }),
-    );
-    sun.renderOrder = moon.renderOrder = -1;
 
     const stars = new Points(
         starField(),
         new PointsMaterial({
             color: '#ffffff',
-            size: 1.6 * Math.min(window.devicePixelRatio, 2),
+            size: 1.4,
             sizeAttenuation: false,
             transparent: true,
             depthWrite: false,
@@ -222,9 +236,9 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
     const sunlight = new DirectionalLight();
     const moonlight = new DirectionalLight('#8fa6ff');
 
-    // The low sun lays the firs' shadows across the path. They follow the runner, a hundred metres around.
+    // Keep shadow texels close to the runner, where footprints and branches are visible.
     sunlight.castShadow = true;
-    sunlight.shadow.mapSize.setScalar(window.innerWidth < 700 ? 1024 : 2048);
+    sunlight.shadow.mapSize.setScalar(1024);
     sunlight.shadow.camera.left = sunlight.shadow.camera.bottom = -SHADOW_REACH;
     sunlight.shadow.camera.right = sunlight.shadow.camera.top = SHADOW_REACH;
     sunlight.shadow.camera.near = 1;
@@ -238,9 +252,13 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
     camera.add(headlamp, headlamp.target);
 
     scene.fog = new Fog('#ffffff', 30, 300);
-    scene.add(dome, sun, moon, stars, skylight, sunlight, sunlight.target, moonlight, moonlight.target);
+    scene.add(dome, stars, skylight, sunlight, sunlight.target, moonlight, moonlight.target);
 
     const [towardsSun, towardsMoon, horizon, tint] = [new Vector3(), new Vector3(), new Color(), new Color()];
+    const foliage = new Color();
+    const start = Math.atan2(afternoon[1], afternoon[0]);
+    const turn = Math.atan2(sunset[1], sunset[0]) - start;
+    const arc = Math.atan2(Math.sin(turn), Math.cos(turn));
     let dark = 0;
     let shadowed = true;
 
@@ -252,9 +270,10 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
                 target.set(pick(from)).lerp(tint.set(pick(to)), share);
             const fog = scene.fog as Fog;
 
+            const azimuth = start + arc * ease(at / SUNSET_AT);
             aim(
                 towardsSun,
-                sunset,
+                [Math.cos(azimuth), Math.sin(azimuth)],
                 blend((moment) => moment.sunHeight),
             );
             aim(towardsMoon, moonrise, MOON_HEIGHT * blend((moment) => moment.stars));
@@ -263,20 +282,19 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
 
             shade(dome.material.uniforms.zenith.value as Color, (moment) => moment.zenith);
             (dome.material.uniforms.horizon.value as Color).copy(horizon);
-            shade(dome.material.uniforms.glow.value as Color, (moment) => moment.sun).multiplyScalar(0.7 * (1 - dark));
+            shade(dome.material.uniforms.glow.value as Color, (moment) => moment.sun).multiplyScalar(
+                (1 - dark) * ease((towardsSun.y + 0.2) / 0.2),
+            );
             (dome.material.uniforms.towardsSun.value as Vector3).copy(towardsSun);
+            (dome.material.uniforms.towardsMoon.value as Vector3).copy(towardsMoon);
+            dome.material.uniforms.darkness.value = dark;
             dome.position.copy(viewer.position);
 
             fog.color.copy(horizon);
             fog.far = blend((moment) => moment.sight);
-            fog.near = fog.far * 0.12;
+            fog.near = fog.far * 0.035;
 
-            shade(sun.material.color, (moment) => moment.sun);
-            sun.position.copy(viewer.position).addScaledVector(towardsSun, DOME_RADIUS * 0.9);
-            sun.lookAt(viewer.position);
-            moon.position.copy(viewer.position).addScaledVector(towardsMoon, DOME_RADIUS * 0.9);
-            moon.lookAt(viewer.position);
-            moon.material.opacity = dark;
+            stars.visible = dark > 0;
             stars.position.copy(viewer.position);
             stars.material.opacity = dark;
 
@@ -294,6 +312,12 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
             moonlight.position.copy(viewer.position).addScaledVector(towardsMoon, 100);
             moonlight.target.position.copy(viewer.position);
 
+            foliage
+                .copy(skylight.color)
+                .multiplyScalar(skylight.intensity * 0.46)
+                .add(tint.copy(sunlight.color).multiplyScalar(sunlight.intensity * 0.17))
+                .add(tint.copy(moonlight.color).multiplyScalar(moonlight.intensity * 0.21));
+
             headlamp.intensity = HEADLAMP_CANDELA * blend((moment) => moment.headlamp);
         },
         shadows: (on) => {
@@ -301,6 +325,7 @@ export function buildSky(scene: Scene, camera: Camera, sunset: [number, number],
         },
         darkness: () => dark,
         horizon,
+        foliage,
     };
 }
 
@@ -324,9 +349,9 @@ function aim(target: Vector3, [x, z]: [number, number], height: number) {
 }
 
 function starField() {
-    const positions = new Float32Array(420 * 3);
+    const positions = new Float32Array(700 * 3);
 
-    for (let star = 0; star < 420; star++) {
+    for (let star = 0; star < positions.length / 3; star++) {
         // Repeatable: the same sky on every visit. Stars stay off the horizon, where the fog would hide them.
         const turn = scatter(star, 1) * Math.PI * 2;
         const height = 0.12 + scatter(star, 2) * 0.88;

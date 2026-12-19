@@ -89,43 +89,42 @@ export function pathFinder(path: RunnerPath): (x: number, z: number) => PathSide
     const cells = new Map<string, Vec3[]>();
     const sparse = path.points.filter((_, index) => index % 6 === 0);
 
+    // Each point can be seen from its cell and the eight around it. Index them once for the many ground samples.
     for (const point of path.points) {
-        const key = `${Math.floor(point[0] / CELL)}:${Math.floor(point[2] / CELL)}`;
-        const cell = cells.get(key);
+        const [column, row] = [Math.floor(point[0] / CELL), Math.floor(point[2] / CELL)];
 
-        if (cell) {
-            cell.push(point);
-        } else {
-            cells.set(key, [point]);
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dz = -1; dz <= 1; dz++) {
+                const key = `${column + dx}:${row + dz}`;
+                const cell = cells.get(key);
+
+                if (cell) {
+                    cell.push(point);
+                } else {
+                    cells.set(key, [point]);
+                }
+            }
         }
     }
 
     return (x, z) => {
-        const [column, row] = [Math.floor(x / CELL), Math.floor(z / CELL)];
-        let best: PathSide = { gap: Infinity, height: 0 };
-
-        const consider = (points: Vec3[]) => {
-            for (const point of points) {
-                const gap = Math.hypot(point[0] - x, point[2] - z);
-
-                if (gap < best.gap) {
-                    best = { gap, height: point[1] };
-                }
-            }
-        };
-
-        for (let dx = -1; dx <= 1; dx++) {
-            for (let dz = -1; dz <= 1; dz++) {
-                consider(cells.get(`${column + dx}:${row + dz}`) ?? []);
-            }
-        }
-
         // Far from the path an approximate answer is enough, so only one point in six is looked at.
-        if (best.gap === Infinity) {
-            consider(sparse);
+        const nearby = cells.get(`${Math.floor(x / CELL)}:${Math.floor(z / CELL)}`) ?? sparse;
+        let closest = Infinity;
+        let height = 0;
+
+        for (const point of nearby) {
+            const dx = point[0] - x;
+            const dz = point[2] - z;
+            const squared = dx * dx + dz * dz;
+
+            if (squared < closest) {
+                closest = squared;
+                height = point[1];
+            }
         }
 
-        return best;
+        return { gap: Math.sqrt(closest), height };
     };
 }
 

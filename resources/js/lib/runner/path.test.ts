@@ -142,4 +142,20 @@ describe('around the path', () => {
         // Far away the answer is approximate: within the six metres between the points it looks at.
         expect(Math.abs(find(farX + aheadX * 300, farZ + aheadZ * 300).gap - 300)).toBeLessThan(6);
     });
+
+    test('pathFinder() keeps the exact nearest height on either side of a winding path', () => {
+        const winding = pathFromOutline(zigzag());
+        const find = pathFinder(winding);
+
+        for (let distance = 0; distance < winding.points.length; distance += 11) {
+            const probe = beside(winding, distance, distance % 2 === 0 ? 12 : -12);
+            const nearest = winding.points.reduce((best, point) =>
+                ground(probe, point) < ground(probe, best) ? point : best,
+            );
+            const side = find(probe[0], probe[2]);
+
+            expect(side.gap).toBeCloseTo(ground(probe, nearest));
+            expect(side.height).toBe(nearest[1]);
+        }
+    });
 });
