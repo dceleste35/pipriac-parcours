@@ -65,6 +65,25 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - [x] Race page reordered (2026-12-14): the course and its figures (distance, climb, record) come right under the banner, the description and practical details after; on a phone a sign-up bar follows the reader down the page and lets go before the footer
 - [x] Registration page as cards (2026-12-14): one per race in its colour, with logo, distance, tagline, and a link to its page; the sign-up button first put on each card was removed on request, the page's own button at the top being the way to sign up (`registration_url` travels with the race summary since)
 
+## Step 8 — Better light on the run, for the same weight
+
+Asked on 2026-12-22: improve the look of the home page further, as light as possible.
+
+- [x] One function for the colour of the air (`air.ts`): the sky, the mist and what the distance fades share it, so the haze lights up towards the sun and far firs melt into the sky behind them
+- [x] Sky with thin clouds, a sun without an edge, a moon with its seas, stars of unequal brightness; grain and rim drawn with the scene instead of two full-screen layers of the page
+- [x] Firs painted bough by bough, lit by the direction of the sun, with their tips glowing against the light; young firs along the path
+- [x] Shadows painted on the ground once at load (`shade.ts`) instead of a shadow map redrawn at every frame: phones have shadows for the first time
+- [x] Path with sharp gravel, worn ruts and a few damp patches; shafts of sunlight between the firs
+- [x] Low, wooded hills instead of alpine peaks: this is Brittany
+- [x] A phone draws one sharper still (780 x 1544 instead of 487 x 965) once the runner stands still
+- [x] Lanterns, bulbs and the refreshment stand's canopy glow warm; flags have folds; stones are rounded
+- [x] Ground slopes between two stretches of path at different heights, instead of a cliff
+- [x] Shaders compiled while the page goes on answering; sharpness given up on slow frames is taken back when it buys no speed (an iPhone saving its battery draws 30 frames a second, and the scene was blurred for nothing)
+- [x] Race tiles fill the last row; the countdown holds three digits on a phone
+- [x] On a phone the opening and registration texts are tighter and the scene sits higher, so both arches show whole: with Safari's bars on, they were half hidden
+- [x] The framing is worked out for each window shape (`framing.ts`, tested): under 1024 px, in a window wider than tall, the site header cut the start arch and the title covered it
+- [x] On a 360 px phone the date holds on one line, and so do the two registration buttons
+
 ## Review notes (2026-12-15)
 
 - [x] The 6th edition runs over two days: `SITE_EVENT_END_DATE` (default 2027-04-04) and `formatEventDates` show "3 et 4 avril 2027"; the countdown still runs to the first day
@@ -127,3 +146,22 @@ Plan approved on 2026-12-14. Three.js loaded on demand; the home's sections beco
 - Real-surface check (2026-12-14): Google Earth shows a flat photo over Pipriac (no 3D mesh); IGN's LiDAR HD layers return no data there yet (they do over Rennes); IGN's photogrammetric surface model covers both courses entirely. Looked at in the browser at 1440 px and 390 px: from the height of the new fly-through it reads as a real landscape. Known limits: a height field has no vertical walls, so skimmed from close by houses and trees look melted (the reason the fly-through was raised), and the track, draped on the surface, climbs over the hedges that overhang it. Weight: 260 kB a relief tile, 65 kB on a phone (half the detail); 20 s of flight on a phone fetched 41 tiles, about 2.7 MB. Not measured on a real phone.
 
 - Inner pages (step 7): programme, registration, gallery, "Qui sommes-nous ?" and the 10 km page looked at in the browser at 1440 px; programme, registration and gallery at 390 px, no horizontal overflow. Partners, supported causes, "Nous rejoindre" and Téléthon use the same header and were not looked at again.
+
+### Better light on the run (step 8, 2026-12-22)
+
+- Cost measured on an Apple M6, on production builds, before and after. Graphics time is a timer query around twenty frames or more, best of four tries, over ten positions of the run:
+
+  | | Desktop before | Desktop after | Phone before | Phone after |
+  | --- | --- | --- | --- | --- |
+  | Graphics time a frame, mean | 1.01 ms | 0.53 ms | 0.12 ms | 0.14 ms |
+  | Graphics time a frame, worst | 1.40 ms | 0.59 ms | 0.14 ms | 0.15 ms |
+  | Whole page, time a frame | 1.37 ms | 1.23 ms | 1.27 ms | 1.21 ms |
+  | Draw calls, worst | 126 | 80 | 81 | 55 |
+  | Triangles, worst | 55,000 | 52,000 | 28,000 | 30,000 |
+  | Longest block at load | 132 to 150 ms | 54 to 100 ms | 75 to 91 ms | 58 ms at most |
+
+  On a phone the scene itself costs a little more, for edges that are now smoothed and shadows it never had; the page as a whole does not, since two full-screen layers are gone. The whole page was timed in Chrome with its frame rate unlocked. The script weighs the same (157 kB gzipped, 156 before). With the processor slowed six times, loading blocks the page as long as before.
+- A fresh reviewer compared both versions: the new one won at five stops of six. Their points were taken up: the path read as a river at dusk, a straight line showed under the hills, shafts sliced the firs, edge-on branches gave the cutouts away, small firs looked like toys, the stand's roof was flat, the arch had corners.
+- Where the time went: the shadow map was redrawn at every frame, for 35 to 40 % of a daytime frame on a desktop. The haze, first worked out for every pixel, made the phone scene 57 % dearer than before the step; worked out at the corners of the faces, with one texture less on the path and unlit lamps skipped, that fell to about 10 %.
+- Looked at every stop in Chrome at 360, 390, 820, 1180 and 1440 px, in two windows wider than tall under 1024 px (834 x 759 and 1000 x 700), on a phone on its side, in Safari's engine (iOS simulator, iPhone 18 Pro), and along the made-up path and a looped course. The plain page for reduced motion still loads nothing of the scene.
+- Not measured on a real phone, nor on an old laptop.

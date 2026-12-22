@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import type { ReactNode } from 'react';
 
 import type { RaceFlag, RunnerScene, StageProp } from '../lib/runner/scene';
+import { watchPace } from '../lib/runner/resolution';
 import { presenceAt, progressAt } from '../lib/runner/timeline';
 import type { Hold } from '../lib/runner/timeline';
 import type { RunnerCourse } from '../types';
@@ -85,8 +86,8 @@ export function RunnerView({ stages, course, flags, skipTo }: Props) {
 const RESPONSE = 7;
 /** Closer than this to where scroll says it should be, in stages, the camera is there. */
 const SETTLED = 0.0004;
-/** Over this many frames in a row, an average above this many milliseconds each is a device struggling. */
-const PACE = { frames: 16, slow: 30 };
+/** Standing still for this many milliseconds, the runner has time for a sharper look. */
+const REST = 160;
 
 function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: () => void }) {
     const rootRef = useRef<HTMLDivElement>(null);
@@ -122,10 +123,20 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
         let target = 0;
         let shown: number | null = null;
         let frame = 0;
+        let rest = 0;
         let previous = 0;
         let onScreen = false;
         let started = false;
-        const pace: number[] = [];
+        const pace = watchPace();
+
+        const standStill = () => {
+            window.clearTimeout(rest);
+            rest = window.setTimeout(() => {
+                if (scene && shown !== null && !frame && onScreen && !document.hidden) {
+                    scene.rest(shown);
+                }
+            }, REST);
+        };
 
         const draw = (now: number) => {
             frame = 0;
@@ -139,15 +150,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
             // Frames that follow one another tell how the device copes: when they drag, the scene gives up
             // some quality rather than stutter.
             if (previous !== 0) {
-                pace.push(now - previous);
-
-                if (pace.length === PACE.frames) {
-                    if (pace.reduce((sum, frame) => sum + frame, 0) / pace.length > PACE.slow) {
-                        scene.lighten();
-                    }
-
-                    pace.length = 0;
-                }
+                scene.soften(pace.frame(now - previous));
             }
 
             shown += (target - shown) * (1 - Math.exp(-elapsed * RESPONSE));
@@ -157,6 +160,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
             // Nothing moves by itself: once the camera is where scroll put it, the loop stops.
             if (shown === target) {
                 previous = 0;
+                standStill();
             } else {
                 previous = now;
                 frame = requestAnimationFrame(draw);
@@ -220,6 +224,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
             // Resizing empties the canvas: it is redrawn at once, not a frame later, so it never shows blank.
             if (scene && shown !== null) {
                 scene.render(shown);
+                standStill();
             }
         };
 
@@ -269,7 +274,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
                 cancelAnimationFrame(frame);
                 frame = 0;
                 previous = 0;
-                pace.length = 0;
+                pace.pause();
                 return;
             }
 
@@ -304,6 +309,7 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
         return () => {
             cancelled = true;
             cancelAnimationFrame(frame);
+            window.clearTimeout(rest);
             resizes.disconnect();
             sightings.disconnect();
             window.removeEventListener('scroll', follow);
@@ -325,15 +331,13 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
 
             <div
                 aria-hidden="true"
-                className="pointer-events-none sticky top-18 -z-10 -mb-[calc(100lvh-4.5rem)] h-[calc(100lvh-4.5rem)] overflow-hidden bg-[radial-gradient(ellipse_at_75%_15%,#d1b594,transparent_37%),linear-gradient(#375462,#819495_36%,#233632_62%,#111c1a)]"
+                className="pointer-events-none sticky top-18 -z-10 -mb-[calc(100lvh-4.5rem)] h-[calc(100lvh-4.5rem)] overflow-hidden bg-[radial-gradient(ellipse_at_79%_20%,#f1dfc0,#d2b8a299_22%,transparent_48%),linear-gradient(#5b6880,#8b9399_38%,#4a5a4c_54%,#1f2a12_66%,#0d0d0f)]"
             >
+                {/* Its own dark ground: the smoothed edges of the leaves are a little see-through. */}
                 <canvas
                     ref={canvasRef}
-                    className={`block h-full w-full transition-opacity duration-500 ${ready ? 'opacity-100' : 'opacity-0'}`}
+                    className={`block h-full w-full bg-black transition-opacity duration-500 ${ready ? 'opacity-100' : 'opacity-0'}`}
                 />
-                {/* A darker rim and a film grain: cheap in CSS, and they take the computer-drawn edge off the picture. */}
-                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(13,13,15,0.45))]" />
-                <div className="absolute inset-0 opacity-20 mix-blend-overlay" style={{ backgroundImage: GRAIN }} />
                 <div className="absolute inset-0 bg-linear-to-t from-ink/90 via-ink/55 via-45% to-transparent to-85% opacity-(--opening) lg:bg-linear-to-r lg:from-ink/85 lg:via-ink/45 lg:via-40% lg:to-70%" />
             </div>
 
@@ -388,8 +392,6 @@ function Run({ stages, course, flags, skipTo, onFailure }: Props & { onFailure: 
         </div>
     );
 }
-
-const GRAIN = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E")`;
 
 /** A phone, or a machine with little memory or few cores: the scene is modelled lighter for it from the start. */
 function modest() {

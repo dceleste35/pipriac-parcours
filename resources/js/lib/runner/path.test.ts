@@ -143,7 +143,7 @@ describe('around the path', () => {
         expect(Math.abs(find(farX + aheadX * 300, farZ + aheadZ * 300).gap - 300)).toBeLessThan(6);
     });
 
-    test('pathFinder() keeps the exact nearest height on either side of a winding path', () => {
+    test('pathFinder() finds the nearest point on either side of a winding path', () => {
         const winding = pathFromOutline(zigzag());
         const find = pathFinder(winding);
 
@@ -155,7 +155,36 @@ describe('around the path', () => {
             const side = find(probe[0], probe[2]);
 
             expect(side.gap).toBeCloseTo(ground(probe, nearest));
-            expect(side.height).toBe(nearest[1]);
+            expect(winding.points[side.distance]).toBe(nearest);
+        }
+    });
+
+    test('pathFinder() keeps the ground level with the path, so it never shows through', () => {
+        const winding = pathFromOutline(zigzag());
+        const find = pathFinder(winding);
+
+        for (let distance = 4; distance < winding.points.length - 4; distance += 3) {
+            for (const lateral of [-2.4, 0, 2.4]) {
+                const [x, height, z] = beside(winding, distance, lateral);
+
+                expect(Math.abs(find(x, z).height - height)).toBeLessThan(0.04);
+            }
+        }
+    });
+
+    test('pathFinder() slopes from one stretch of path to the next, without a cliff between them', () => {
+        const [low, high] = [0, 20].map((x): Vec3[] =>
+            Array.from({ length: 60 }, (_, index): Vec3 => [x, x === 0 ? 0 : 6, -index]),
+        );
+        const find = pathFinder({ points: [...low, ...high], start: 0, finish: 119, loop: false });
+        const heights = Array.from({ length: 21 }, (_, x) => find(x, -30).height);
+
+        expect(heights[0]).toBeCloseTo(0, 1);
+        expect(heights[10]).toBeCloseTo(3, 1);
+        expect(heights[20]).toBeCloseTo(6, 1);
+
+        for (let x = 1; x < heights.length; x++) {
+            expect(heights[x] - heights[x - 1]).toBeLessThan(1);
         }
     });
 });

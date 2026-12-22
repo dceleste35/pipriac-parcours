@@ -43,9 +43,9 @@ export function Countdown({ date, compact = false }: Props) {
             {UNITS.map((unit) => (
                 <div
                     key={unit.key}
-                    className={`border border-ink-line bg-ink-soft py-3 ${compact ? 'min-w-0 flex-1 px-2.5 sm:px-4' : 'min-w-20 px-4'}`}
+                    className={`border border-ink-line bg-ink-soft py-3 ${compact ? 'min-w-0 flex-auto px-2 sm:px-4' : 'min-w-20 px-4'}`}
                 >
-                    <dd className="display text-4xl tabular-nums">
+                    <dd className={`display tabular-nums ${compact ? 'text-3xl min-[24rem]:text-4xl' : 'text-4xl'}`}>
                         {remaining ? String(remaining[unit.key]).padStart(2, '0') : '--'}
                     </dd>
                     <dt className="eyebrow text-xs text-paper-dim">{unit.label}</dt>

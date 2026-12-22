@@ -14,8 +14,10 @@ import {
     SpotLight,
     Vector3,
 } from 'three';
-import type { Camera, Scene } from 'three';
+import type { Camera, Scene, Texture } from 'three';
 
+import { AIR, FINISH, air, light } from './air';
+import { shade } from './shade';
 import { ease } from './timeline';
 
 /** The sky and its light at one moment of the run. `at` goes from 0, at the start line, to 1, at the finish. */
@@ -42,91 +44,91 @@ interface Moment {
 const DAY: Moment[] = [
     {
         at: 0,
-        zenith: '#184561',
-        horizon: '#a5bcbc',
-        sight: 164,
-        sun: '#ffc578',
-        sunlight: 3.0,
-        sunHeight: 16,
-        skylight: '#adccdf',
-        groundlight: '#4a5a40',
-        ambient: 2.25,
+        zenith: '#0f4f82',
+        horizon: '#a6bcbc',
+        sight: 168,
+        sun: '#ffbf6b',
+        sunlight: 5.2,
+        sunHeight: 13,
+        skylight: '#a3c4de',
+        groundlight: '#4b5638',
+        ambient: 1.75,
         moonlight: 0,
         stars: 0,
         headlamp: 0,
     },
     {
-        at: 0.36,
-        zenith: '#1d395a',
-        horizon: '#d8b092',
-        sight: 155,
-        sun: '#ffca8c',
-        sunlight: 3.0,
-        sunHeight: 12,
-        skylight: '#c9bfb4',
+        at: 0.34,
+        zenith: '#1c4678',
+        horizon: '#d6b596',
+        sight: 160,
+        sun: '#ffb45c',
+        sunlight: 5.2,
+        sunHeight: 11,
+        skylight: '#a9b4cc',
         groundlight: '#4c4632',
-        ambient: 1.8,
+        ambient: 1.5,
         moonlight: 0,
         stars: 0,
         headlamp: 0,
     },
     {
         at: 0.54,
-        zenith: '#252753',
-        horizon: '#f49059',
-        sight: 142,
-        sun: '#ff9646',
-        sunlight: 2.8,
+        zenith: '#2c2c60',
+        horizon: '#ee8b52',
+        sight: 146,
+        sun: '#ff8a3c',
+        sunlight: 5.6,
         sunHeight: 7,
-        skylight: '#dc9c6c',
-        groundlight: '#281e17',
-        ambient: 1.3,
+        skylight: '#9a86ac',
+        groundlight: '#3a2a20',
+        ambient: 1.35,
         moonlight: 0,
         stars: 0.05,
         headlamp: 0,
     },
     {
         at: 0.72,
-        zenith: '#161d46',
-        horizon: '#ac5154',
-        sight: 120,
+        zenith: '#171d4c',
+        horizon: '#a84c58',
+        sight: 124,
         sun: '#ff5636',
-        sunlight: 0.6,
+        sunlight: 0,
         sunHeight: -3,
-        skylight: '#584774',
-        groundlight: '#14111e',
-        ambient: 1.15,
-        moonlight: 0.05,
+        skylight: '#86619a',
+        groundlight: '#2a1a34',
+        ambient: 1.7,
+        moonlight: 0,
         stars: 0.35,
-        headlamp: 0.25,
+        headlamp: 0.3,
     },
     {
         at: 0.87,
-        zenith: '#04060f',
-        horizon: '#27345b',
-        sight: 115,
+        zenith: '#050818',
+        horizon: '#283965',
+        sight: 118,
         sun: '#ff5636',
         sunlight: 0,
         sunHeight: -14,
-        skylight: '#22305f',
-        groundlight: '#08090f',
-        ambient: 0.4,
-        moonlight: 0.3,
+        skylight: '#2b3c74',
+        groundlight: '#0e111e',
+        ambient: 0.85,
+        moonlight: 0.5,
         stars: 1,
         headlamp: 1,
     },
     {
         at: 1,
-        zenith: '#03050c',
-        horizon: '#1b2949',
-        sight: 105,
+        zenith: '#040713',
+        horizon: '#1f3056',
+        sight: 108,
         sun: '#ff5636',
         sunlight: 0,
         sunHeight: -20,
-        skylight: '#1f2b56',
-        groundlight: '#07080d',
-        ambient: 0.3,
-        moonlight: 0.32,
+        skylight: '#28376c',
+        groundlight: '#0d101c',
+        ambient: 0.78,
+        moonlight: 0.55,
         stars: 1,
         headlamp: 1,
     },
@@ -137,19 +139,14 @@ export const SUNSET_AT = 0.56;
 const DOME_RADIUS = 1500;
 const HEADLAMP_CANDELA = 86;
 const MOON_HEIGHT = 15;
-const SHADOW_REACH = 37;
 
 export interface Sky {
     /** Sets the sky, the lights and the fog for a moment of the run, around where the camera now stands. */
     update: (at: number, camera: Camera) => void;
-    /** Turns the sun's cast shadows on or off: they are the first thing to go on a device that struggles. */
-    shadows: (on: boolean) => void;
+    /** Where the sun stands at a moment of the run, as a direction. */
+    sunAt: (at: number) => Vector3;
     /** 0 by day, 1 in the dark: for what should only glow at night. */
     darkness: () => number;
-    /** The colour of the horizon and of the fog, for what must melt into them. Changes with each update. */
-    horizon: Color;
-    /** Diffuse tint for the forest, shared by every tree. */
-    foliage: Color;
 }
 
 /**
@@ -162,23 +159,16 @@ export function buildSky(
     afternoon: [number, number],
     sunset: [number, number],
     moonrise: [number, number],
+    sheets: Texture,
 ): Sky {
     const dome = new Mesh(
         new SphereGeometry(DOME_RADIUS, 24, 12),
         new ShaderMaterial({
             side: BackSide,
             depthWrite: false,
-            depthTest: true,
             fog: false,
-            uniforms: {
-                zenith: { value: new Color() },
-                horizon: { value: new Color() },
-                glow: { value: new Color() },
-                towardsSun: { value: new Vector3() },
-                towardsMoon: { value: new Vector3() },
-                darkness: { value: 0 },
-            },
-            vertexShader: `
+            uniforms: { ...air, sheets: { value: sheets } },
+            vertexShader: /* glsl */ `
                 varying vec3 vDirection;
 
                 void main() {
@@ -186,30 +176,40 @@ export function buildSky(
                     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
                 }
             `,
-            fragmentShader: `
-                uniform vec3 zenith;
-                uniform vec3 horizon;
-                uniform vec3 glow;
-                uniform vec3 towardsSun;
-                uniform vec3 towardsMoon;
-                uniform float darkness;
+            fragmentShader: /* glsl */ `
+                uniform sampler2D sheets;
                 varying vec3 vDirection;
+                ${AIR}
+                ${FINISH}
 
                 void main() {
-                    vec3 direction = normalize(vDirection);
-                    float height = max(direction.y, 0.0);
-                    vec3 color = mix(horizon, zenith, min(1.0, sqrt(height * 2.0)));
+                    vec3 way = normalize(vDirection);
+                    vec3 color = airColor(way);
+                    float sun = max(0.0, 1.0 - dot(way, airSun));
+                    float moon = max(0.0, 1.0 - dot(way, airMoon));
 
-                    // A broad scattering lobe and a tight corona, with no bloom pass or render target.
-                    float sun = max(0.0, 1.0 - dot(direction, towardsSun));
-                    float moon = max(0.0, 1.0 - dot(direction, towardsMoon));
-                    color += glow * (0.57 / (1.0 + 24.0 * sun) + 1.14 / (1.0 + 500.0 * sun));
-                    color += glow * (1.0 - smoothstep(0.00015, 0.00021, sun)) * 3.0;
-                    color += darkness * vec3(0.44, 0.65, 1.0) * (0.08 / (1.0 + 110.0 * moon)
-                        + 0.33 / (1.0 + 1900.0 * moon) + 1.5 * (1.0 - smoothstep(0.00016, 0.0002, moon)));
-                    gl_FragColor = vec4(color, 1.0);
+                    // Thin, high clouds combed by the wind, lit from where the sun is.
+                    vec2 ceiling = way.xz / (max(way.y, 0.0) + 0.16);
+                    float veil = texture2D(sheets, ceiling * vec2(0.05, 0.13)).r * 0.62
+                        + texture2D(sheets, ceiling * vec2(0.17, 0.47)).g * 0.38;
 
-                    #include <colorspace_fragment>
+                    veil = smoothstep(0.45, 0.78, veil) * smoothstep(0.015, 0.2, way.y);
+                    vec3 lining = airHorizon * 0.9 + airGlow * (0.12 + 0.5 / (1.0 + 7.0 * sun))
+                        + airNight * vec3(0.05, 0.07, 0.1) / (1.0 + 12.0 * moon);
+                    color = mix(color, min(lining, 1.0), veil * 0.55);
+
+                    // The sun has no edge: a white heart that spills into its own colour.
+                    vec3 light = (airGlow + 0.55 * airGlow.r) * (3.2 / (1.0 + 1500.0 * sun) + 3.0 * exp(-9000.0 * sun));
+
+                    if (airNight > 0.0) {
+                        // The moon keeps its grey seas.
+                        float seas = 1.0 - 0.5 * smoothstep(0.42, 0.66, texture2D(sheets, way.xy * 9.0).g);
+
+                        light += airNight * vec3(0.6, 0.75, 1.0) * 0.34 / (1.0 + 1500.0 * moon)
+                            + airNight * vec3(1.0, 0.98, 0.93) * 1.9 * seas * smoothstep(0.0002, 0.00017, moon);
+                    }
+
+                    gl_FragColor = vec4(airFinish(airShown(1.0 - (1.0 - color) * exp(-light))), 1.0);
                 }
             `,
         }),
@@ -222,8 +222,9 @@ export function buildSky(
         starField(),
         new PointsMaterial({
             color: '#ffffff',
-            size: 1.4,
+            size: 1.6,
             sizeAttenuation: false,
+            vertexColors: true,
             transparent: true,
             depthWrite: false,
             fog: false,
@@ -236,14 +237,6 @@ export function buildSky(
     const sunlight = new DirectionalLight();
     const moonlight = new DirectionalLight('#8fa6ff');
 
-    // Keep shadow texels close to the runner, where footprints and branches are visible.
-    sunlight.castShadow = true;
-    sunlight.shadow.mapSize.setScalar(1024);
-    sunlight.shadow.camera.left = sunlight.shadow.camera.bottom = -SHADOW_REACH;
-    sunlight.shadow.camera.right = sunlight.shadow.camera.top = SHADOW_REACH;
-    sunlight.shadow.camera.near = 1;
-    sunlight.shadow.camera.far = 420;
-    sunlight.shadow.normalBias = 0.6;
     const headlamp = new SpotLight('#fff0d4', 0, 75, 0.55, 0.7, 1.35);
 
     // The lamp sits on the runner's forehead and looks a little down, where the feet will land.
@@ -254,43 +247,44 @@ export function buildSky(
     scene.fog = new Fog('#ffffff', 30, 300);
     scene.add(dome, stars, skylight, sunlight, sunlight.target, moonlight, moonlight.target);
 
-    const [towardsSun, towardsMoon, horizon, tint] = [new Vector3(), new Vector3(), new Color(), new Color()];
-    const foliage = new Color();
+    const [towardsSun, towardsMoon, horizon] = [air.airSun.value, air.airMoon.value, air.airHorizon.value];
+    const tint = new Color();
     const start = Math.atan2(afternoon[1], afternoon[0]);
     const turn = Math.atan2(sunset[1], sunset[0]) - start;
     const arc = Math.atan2(Math.sin(turn), Math.cos(turn));
     let dark = 0;
-    let shadowed = true;
+
+    const aimSun = (target: Vector3, at: number) => {
+        const [from, to, share] = around(at);
+        const azimuth = start + arc * ease(at / SUNSET_AT);
+
+        return aim(
+            target,
+            [Math.cos(azimuth), Math.sin(azimuth)],
+            from.sunHeight + (to.sunHeight - from.sunHeight) * share,
+        );
+    };
 
     return {
         update(at, viewer) {
             const [from, to, share] = around(at);
             const blend = (pick: (moment: Moment) => number) => pick(from) + (pick(to) - pick(from)) * share;
-            const shade = (target: Color, pick: (moment: Moment) => string) =>
+            const tinted = (target: Color, pick: (moment: Moment) => string) =>
                 target.set(pick(from)).lerp(tint.set(pick(to)), share);
             const fog = scene.fog as Fog;
 
-            const azimuth = start + arc * ease(at / SUNSET_AT);
-            aim(
-                towardsSun,
-                [Math.cos(azimuth), Math.sin(azimuth)],
-                blend((moment) => moment.sunHeight),
-            );
+            aimSun(towardsSun, at);
             aim(towardsMoon, moonrise, MOON_HEIGHT * blend((moment) => moment.stars));
-            shade(horizon, (moment) => moment.horizon);
+            tinted(horizon, (moment) => moment.horizon);
             dark = blend((moment) => moment.stars);
 
-            shade(dome.material.uniforms.zenith.value as Color, (moment) => moment.zenith);
-            (dome.material.uniforms.horizon.value as Color).copy(horizon);
-            shade(dome.material.uniforms.glow.value as Color, (moment) => moment.sun).multiplyScalar(
+            tinted(air.airZenith.value, (moment) => moment.zenith);
+            tinted(air.airGlow.value, (moment) => moment.sun).multiplyScalar(
                 (1 - dark) * ease((towardsSun.y + 0.2) / 0.2),
             );
-            (dome.material.uniforms.towardsSun.value as Vector3).copy(towardsSun);
-            (dome.material.uniforms.towardsMoon.value as Vector3).copy(towardsMoon);
-            dome.material.uniforms.darkness.value = dark;
+            air.airNight.value = dark;
             dome.position.copy(viewer.position);
 
-            fog.color.copy(horizon);
             fog.far = blend((moment) => moment.sight);
             fog.near = fog.far * 0.035;
 
@@ -298,34 +292,34 @@ export function buildSky(
             stars.position.copy(viewer.position);
             stars.material.opacity = dark;
 
-            shade(skylight.color, (moment) => moment.skylight);
-            shade(skylight.groundColor, (moment) => moment.groundlight);
+            tinted(skylight.color, (moment) => moment.skylight);
+            tinted(skylight.groundColor, (moment) => moment.groundlight);
             skylight.intensity = blend((moment) => moment.ambient);
 
-            shade(sunlight.color, (moment) => moment.sun);
+            tinted(sunlight.color, (moment) => moment.sun);
             sunlight.intensity = blend((moment) => moment.sunlight);
             sunlight.position.copy(viewer.position).addScaledVector(towardsSun, 200);
-            sunlight.castShadow = shadowed && sunlight.intensity > 0.05 && towardsSun.y > 0.02;
             sunlight.target.position.copy(viewer.position);
 
             moonlight.intensity = blend((moment) => moment.moonlight);
             moonlight.position.copy(viewer.position).addScaledVector(towardsMoon, 100);
             moonlight.target.position.copy(viewer.position);
 
-            foliage
-                .copy(skylight.color)
-                .multiplyScalar(skylight.intensity * 0.46)
-                .add(tint.copy(sunlight.color).multiplyScalar(sunlight.intensity * 0.17))
-                .add(tint.copy(moonlight.color).multiplyScalar(moonlight.intensity * 0.21));
-
             headlamp.intensity = HEADLAMP_CANDELA * blend((moment) => moment.headlamp);
+            shade.shadeSunny.value = ease(sunlight.intensity / 0.5);
+
+            // The moon takes over once the sun has nothing left to give, so the change of side never shows.
+            const key = sunlight.intensity > 0 ? sunlight : moonlight;
+
+            light.keyWay.value.copy(key === sunlight ? towardsSun : towardsMoon);
+            light.keyLight.value.copy(key.color).multiplyScalar(key.intensity * 0.6);
+            light.skyLight.value.copy(skylight.color).multiplyScalar(skylight.intensity * 0.5);
+            light.beamLight.value.copy(headlamp.color).multiplyScalar(headlamp.intensity * 0.012);
+            light.beamWay.value.copy(headlamp.target.position).sub(headlamp.position).normalize();
+            light.beamWay.value.applyQuaternion(viewer.quaternion);
         },
-        shadows: (on) => {
-            shadowed = on;
-        },
+        sunAt: (at) => aimSun(new Vector3(), at),
         darkness: () => dark,
-        horizon,
-        foliage,
     };
 }
 
@@ -350,6 +344,7 @@ function aim(target: Vector3, [x, z]: [number, number], height: number) {
 
 function starField() {
     const positions = new Float32Array(700 * 3);
+    const colors = new Float32Array(positions.length);
 
     for (let star = 0; star < positions.length / 3; star++) {
         // Repeatable: the same sky on every visit. Stars stay off the horizon, where the fog would hide them.
@@ -365,9 +360,13 @@ function starField() {
             ],
             star * 3,
         );
+        // A few bright ones among many faint.
+        colors.fill(0.12 + 0.88 * scatter(star, 3) ** 3, star * 3, star * 3 + 3);
     }
 
-    return new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3));
+    return new BufferGeometry()
+        .setAttribute('position', new BufferAttribute(positions, 3))
+        .setAttribute('color', new BufferAttribute(colors, 3));
 }
 
 function scatter(index: number, salt: number) {

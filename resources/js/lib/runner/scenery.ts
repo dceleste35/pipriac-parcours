@@ -1,22 +1,16 @@
 import {
     AdditiveBlending,
     DoubleSide,
-    Sprite,
-    SpriteMaterial,
     Box3,
     Sphere,
     BoxGeometry,
     CatmullRomCurve3,
     Quaternion,
-    RepeatWrapping,
-    Shape,
-    ShapeGeometry,
     TubeGeometry,
     Vector3,
     BufferAttribute,
     BufferGeometry,
     CanvasTexture,
-    CircleGeometry,
     Color,
     ConeGeometry,
     CylinderGeometry,
@@ -29,16 +23,20 @@ import {
     MeshLambertMaterial,
     Object3D,
     PlaneGeometry,
-    PointLight,
     SRGBColorSpace,
 } from 'three';
-import type { ColorRepresentation, Material } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { ColorRepresentation, Material, Texture } from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { readableOn } from '../colors';
-import { ease } from './timeline';
+import { airy } from './air';
 import { beside, forwardAt, pathFinder, pointAt } from './path';
 import type { PathSide, RunnerPath, Vec3 } from './path';
+import { SHADED } from './shade';
+import type { Spot, Standing } from './shade';
+import { CLOTH, FIR, GRASS, HALO, RIDGE, SHAFT, SOIL, gravel } from './surfaces';
+import { firPicture, gritTexture, haloPicture, sequence, soilTexture } from './textures';
+import { ease } from './timeline';
 
 /** What stands beside the path at a stop. */
 export type StageProp = 'flags' | 'lanterns' | 'refreshments';
@@ -50,14 +48,11 @@ export const PALETTE = {
     ink: '#0d0d0f',
     grass: ['#4a6340', '#46603c', '#374a31'],
     plain: '#3a4e35',
-    track: ['#a08c72', '#94816a'],
-    trunk: '#241c17',
-    fir: ['#102d2c', '#21453a', '#45644a', '#30533e'],
     canvas: '#d6cfc1',
     bulb: '#ffcf87',
 };
 
-const SOIL = {
+const EARTH = {
     moss: new Color('#63803f'),
     litter: new Color('#5b4a36'),
     earth: new Color('#5a4c3a'),
@@ -67,28 +62,31 @@ const SOIL = {
 const TRACK_HALF_WIDTH = 2.2;
 /** The ground is level with the path this far from it, rolls freely past the second distance. */
 const LEVEL = { until: 7.5, free: 34 };
-/** The modelled ground sinks into the plain between these distances from the path. */
+/** The ground sinks to the level of the plain between these distances from the path, and stops there: past it, mist. */
 const EDGE = { from: 85, to: 115 };
 const HILL_HEIGHT = 3.5;
 const PLAIN_DEPTH = 5;
 const GROUND_CELL = 3;
-/** Metres of ground one tile of the soil texture covers, and metres of path one tile of gravel. */
+/** Metres of ground one tile of the soil texture covers. */
 const SOIL_TILE = 5;
-const TRACK_TILE = 9;
 /** Length of each stretch of grass. */
 const GRASS_STRETCH = 36;
+/** A shaft of sunlight every so many metres of path. */
+const SHAFT_EVERY = 6;
 const TREE_CELL = 5;
+/** Young firs come closer to the path than grown ones, and only there: further off nobody would see them. */
+const SAPLING = { from: 3.9, to: 16 };
 /** No tree closer to the path than this, so props and the runner have room. */
 const TREE_CLEARANCE = 6.2;
 
 /** How much is modelled, to suit the device: what a computer draws without effort would stall a modest phone. */
 export interface Detail {
-    /** Firs closer to the path than this have fuller crowns and cast shadows. */
+    /** Firs closer to the path than this have fuller crowns. */
     modelledWithin: number;
     /** A tuft of grass every so many metres, as far as this either side of the path. */
     grassEvery: number;
     grassReach: number;
-    /** Ground relief and full-size foliage and soil textures. */
+    /** Pictures of the foliage and the ground at full size. */
     fineTextures: boolean;
 }
 
@@ -99,7 +97,6 @@ export const DETAIL: Record<'full' | 'light', Detail> = {
 
 export interface Ground {
     mesh: Group;
-    material: MeshLambertMaterial;
     stands: Stand[];
     sideAt: (x: number, z: number) => PathSide;
     /** Height of the ground at a point of the scene. */
@@ -151,20 +148,26 @@ export function buildGround(path: RunnerPath, detail: Detail): Ground {
         for (let column = 0; column <= columns; column++) {
             const [gridX, gridZ] = [minX + column * GROUND_CELL, minZ + row * GROUND_CELL];
             const index = row * (columns + 1) + column;
-            const sample = find(gridX, gridZ);
-            const loose = sample.gap > LEVEL.until + GROUND_CELL;
+            const side = find(gridX, gridZ);
+
+            gaps[index] = side.gap;
+
+            // No face reaches this far out: see below.
+            if (side.gap > EDGE.to + GROUND_CELL * 2) {
+                continue;
+            }
+
+            const loose = side.gap > LEVEL.until + GROUND_CELL;
             // Away from the path the grid is shaken, so the ground doesn't show its squares.
             const x = gridX + (loose ? (noise(gridX, gridZ) - 0.5) * GROUND_CELL * 0.6 : 0);
             const z = gridZ + (loose ? (noise(gridZ, gridX) - 0.5) * GROUND_CELL * 0.6 : 0);
-            const side = loose ? find(x, z) : sample;
             // Small bumps everywhere but on the path, so light catches the ground unevenly.
             const bumps = ease((side.gap - 2.5) / 4) * (drift(x / 3.1, z / 3.1) - 0.5) * 0.5;
 
-            const color = side.gap >= EDGE.to ? SOIL.plain : soil(tone, x, z, side.gap);
+            const color = side.gap >= EDGE.to ? EARTH.plain : soil(tone, x, z, side.gap);
             positions.set([x, heightAt(x, z, side) + bumps, z], index * 3);
             colors.set([color.r, color.g, color.b], index * 3);
             uvs.set([x / SOIL_TILE, z / SOIL_TILE], index * 2);
-            gaps[index] = side.gap;
         }
     }
 
@@ -199,18 +202,15 @@ export function buildGround(path: RunnerPath, detail: Detail): Ground {
     geometry.setIndex(tiles.flat());
     geometry.computeVertexNormals();
 
-    const grain = soilTexture(detail);
-    const material = new MeshLambertMaterial({
-        vertexColors: true,
-        map: grain,
-        bumpMap: detail.fineTextures ? grain : null,
-        bumpScale: 0.6,
-    });
+    const material = airy(
+        new MeshLambertMaterial({ vertexColors: true, map: soilTexture(detail.fineTextures) }),
+        SHADED,
+        SOIL,
+    );
     const centre: Vec3 = [(Math.min(...xs) + Math.max(...xs)) / 2, plain, (Math.min(...zs) + Math.max(...zs)) / 2];
 
     return {
         ...groundTiles(geometry, tiles, material),
-        material,
         sideAt: find,
         heightAt,
         plain,
@@ -246,7 +246,6 @@ function groundTiles(ground: BufferGeometry, tiles: number[][], material: MeshLa
 
         const patch = new Mesh(tile, material);
 
-        patch.receiveShadow = true;
         mesh.add(patch);
         stands.push({ object: patch, centre: [sphere.center.x, sphere.center.z], radius: sphere.radius });
     });
@@ -254,41 +253,11 @@ function groundTiles(ground: BufferGeometry, tiles: number[][], material: MeshLa
     return { mesh, stands };
 }
 
-/** The plain the modelled ground sits on, out to the horizon, in the same soil. */
-export function buildPlain(ground: Ground) {
-    const disc = new CircleGeometry(2600, 20).rotateX(-Math.PI / 2);
-    const count = disc.getAttribute('position').count;
-    const colors = new Float32Array(count * 3);
-    const uvs = new Float32Array(count * 2);
-    const { r, g, b } = new Color(PALETTE.plain);
-
-    for (let index = 0; index < count; index++) {
-        colors.set([r, g, b], index * 3);
-        uvs.set(
-            [
-                disc.getAttribute('position').getX(index) / SOIL_TILE,
-                disc.getAttribute('position').getZ(index) / SOIL_TILE,
-            ],
-            index * 2,
-        );
-    }
-
-    disc.setAttribute('color', new BufferAttribute(colors, 3));
-    disc.setAttribute('uv', new BufferAttribute(uvs, 2));
-
-    const mesh = new Mesh(disc, ground.material);
-
-    mesh.position.set(ground.centre[0], ground.plain - 0.3, ground.centre[2]);
-
-    return mesh;
-}
-
-/** The path: gravel with two worn ruts, its ragged edges melting into the ground, and a white line at each end. */
-export function buildTrack(path: RunnerPath, detail: Detail) {
+/** The path, and a white line at each end. */
+export function buildTrack(path: RunnerPath, sheets: Texture, detail: Detail) {
     const positions: number[] = [];
     const uvs: number[] = [];
     const faces: number[] = [];
-    const colors: number[] = [];
     const last = path.points.length - 1;
 
     for (let distance = 0; distance <= last; distance++) {
@@ -296,11 +265,7 @@ export function buildTrack(path: RunnerPath, detail: Detail) {
             ...beside(path, distance, -TRACK_HALF_WIDTH, 0.05),
             ...beside(path, distance, TRACK_HALF_WIDTH, 0.05),
         );
-        uvs.push(0, distance / TRACK_TILE, 1, distance / TRACK_TILE);
-        for (const side of [0, 1]) {
-            const patch = 0.62 + drift(distance / 8, side) * 0.64;
-            colors.push(patch, patch, patch);
-        }
+        uvs.push(0, distance, 1, distance);
 
         if (distance < last) {
             const near = distance * 2;
@@ -313,38 +278,38 @@ export function buildTrack(path: RunnerPath, detail: Detail) {
 
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
     geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
-    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
     geometry.setIndex(faces);
     geometry.computeVertexNormals();
 
-    const gravel = gravelTexture(detail);
     // The path lies on the ground it was cut into: the offset keeps the two from flickering far away.
-    const material = new MeshLambertMaterial({
-        map: gravel,
-        vertexColors: true,
-        bumpMap: detail.fineTextures ? gravel : null,
-        bumpScale: 1.15,
-        transparent: true,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-    });
+    const material = airy(
+        new MeshLambertMaterial({
+            map: gritTexture(detail.fineTextures),
+            transparent: true,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+        }),
+        SHADED,
+        gravel(sheets),
+    );
     const group = new Group();
     const track = new Mesh(geometry, material);
 
-    track.receiveShadow = true;
     group.add(track);
 
     for (const line of path.loop ? [path.start] : [path.start, path.finish]) {
         const paint = new Mesh(
             new PlaneGeometry(TRACK_HALF_WIDTH * 1.5, 0.28).rotateX(-Math.PI / 2),
-            new MeshLambertMaterial({
-                color: PALETTE.paper,
-                polygonOffset: true,
-                polygonOffsetFactor: -4,
-                polygonOffsetUnits: -4,
-            }),
+            airy(
+                new MeshLambertMaterial({
+                    color: PALETTE.paper,
+                    polygonOffset: true,
+                    polygonOffsetFactor: -4,
+                    polygonOffsetUnits: -4,
+                }),
+            ),
         );
 
         place(paint, path, line, 0);
@@ -357,33 +322,34 @@ export function buildTrack(path: RunnerPath, detail: Detail) {
 
 /** Tufts of grass and stones along the path, where the runner's eyes are: what makes a ground a place. */
 export function buildUndergrowth(path: RunnerPath, ground: Ground, detail: Detail) {
-    const [TUFT_CELL, GRASS_REACH] = [detail.grassEvery, detail.grassReach];
-    const stretches: { position: Vec3; seed: number }[][] = [];
-    const stones: { position: Vec3; seed: number }[] = [];
+    const [every, reach] = [detail.grassEvery, detail.grassReach];
+    const stretches: { tufts: Rooted[]; stones: Rooted[] }[] = [];
 
     // Walked along the path rather than over the whole ground: only its sides are seen this close.
-    for (let distance = 0; distance < path.points.length - 1; distance += TUFT_CELL) {
-        for (let lateral = -GRASS_REACH; lateral <= GRASS_REACH; lateral += TUFT_CELL) {
-            const [alongX, , alongZ] = beside(
+    for (let distance = 0; distance < path.points.length - 1; distance += every) {
+        const stretch = (stretches[Math.floor(distance / GRASS_STRETCH)] ??= { tufts: [], stones: [] });
+
+        for (let lateral = -reach; lateral <= reach; lateral += every) {
+            const [x, , z] = beside(
                 path,
-                distance + noise(distance, lateral) * TUFT_CELL,
-                lateral + noise(lateral, distance) * TUFT_CELL,
+                distance + noise(distance, lateral) * every,
+                lateral + noise(lateral, distance) * every,
             );
-            const side = ground.sideAt(alongX, alongZ);
+            const side = ground.sideAt(x, z);
             const { gap } = side;
 
-            if (gap < TRACK_HALF_WIDTH - 0.15) {
+            if (gap < TRACK_HALF_WIDTH - 0.35) {
                 continue;
             }
 
-            const seed = noise(alongX * 2.3, alongZ * 1.9);
-            const position: Vec3 = [alongX, ground.heightAt(alongX, alongZ, side), alongZ];
+            const seed = noise(x * 2.3, z * 1.9);
+            const position: Vec3 = [x, ground.heightAt(x, z, side), z];
 
-            // Thick on the verge, sparser under the firs, and in patches rather than evenly.
-            if (seed < (gap < 5 ? 0.8 : gap < 14 ? 0.5 : 0.22) * (0.3 + 0.7 * drift(alongX / 6, alongZ / 6))) {
-                (stretches[Math.floor(distance / GRASS_STRETCH)] ??= []).push({ position, seed });
+            // A fringe eats into the edge of the path; further out grass grows in patches, sparser under the firs.
+            if (seed < (gap < 3.1 ? 0.9 : (gap < 5 ? 0.8 : 0.5) * (0.3 + 0.7 * drift(x / 6, z / 6)))) {
+                stretch.tufts.push({ position, seed, gap });
             } else if (seed > 0.992 && gap > TRACK_HALF_WIDTH + 0.6) {
-                stones.push({ position, seed });
+                stretch.stones.push({ position, seed, gap });
             }
         }
     }
@@ -391,48 +357,55 @@ export function buildUndergrowth(path: RunnerPath, ground: Ground, detail: Detai
     const group = new Group();
     const placement = new Object3D();
     const tint = new Color();
-    const [fresh, dry] = [new Color('#5c773f'), new Color('#938051')];
+    const [fresh, dry] = [new Color('#5f7a3c'), new Color('#8d8855')];
     const { geometry: blades, material: turf } = tuft();
+    const [pebble, granite] = [stone(), airy(new MeshLambertMaterial({ color: '#625f54' }), SHADED)];
     const stands: Stand[] = [];
 
-    // Grass is only seen close by: it is laid in stretches of path, each drawn only when the runner is near it.
-    stretches.forEach((tufts, stretch) => {
+    // They are only seen close by: laid in stretches of path, each drawn only when the runner is near it.
+    stretches.forEach(({ tufts, stones }, index) => {
+        const stretch = new Group();
         const grass = new InstancedMesh(blades, turf, tufts.length);
-        const [x, , z] = pointAt(path, (stretch + 0.5) * GRASS_STRETCH);
+        const rocks = new InstancedMesh(pebble, granite, stones.length);
+        const [x, , z] = pointAt(path, (index + 0.5) * GRASS_STRETCH);
 
-        tufts.forEach(({ position, seed }, instance) => {
-            const size = 0.48 + noise(seed * 41, 7) * 0.64;
+        tufts.forEach(({ position, seed, gap }, instance) => {
+            // Trodden short at the edge of the path, taller where nobody runs.
+            const size = (0.5 + noise(seed * 41, 7) * 0.62) * (0.62 + 0.38 * ease((gap - 2.2) / 1.6));
 
             placement.position.set(...position);
             placement.rotation.set(0, seed * 97, 0);
             placement.scale.set(size, size * (0.7 + noise(seed * 43, 9) * 0.8), size);
             placement.updateMatrix();
             grass.setMatrixAt(instance, placement.matrix);
-            grass.setColorAt(instance, tint.copy(fresh).lerp(dry, noise(seed * 47, 3) * 0.8));
+            grass.setColorAt(instance, tint.copy(fresh).lerp(dry, noise(seed * 47, 3) ** 2));
+        });
+        stones.forEach(({ position, seed }, instance) => {
+            const size = 0.1 + noise(seed * 53, 1) ** 2 * 0.4;
+
+            placement.position.set(position[0], position[1] + size * 0.12, position[2]);
+            placement.rotation.set(seed * 11, seed * 71, seed * 5);
+            placement.scale.set(size, size * 0.62, size * (0.7 + noise(seed * 59, 2) * 0.6));
+            placement.updateMatrix();
+            rocks.setMatrixAt(instance, placement.matrix);
+            rocks.setColorAt(instance, tint.setScalar(0.65 + noise(seed * 61, 4) * 0.5));
         });
 
-        grass.receiveShadow = true;
-        group.add(grass);
-        stands.push({ object: grass, centre: [x, z], radius: GRASS_STRETCH / 2 + GRASS_REACH, within: 41 });
+        // Empty, a mesh would still have three compile a shader of its own for it.
+        stretch.add(...[grass, rocks].filter((mesh) => mesh.count > 0));
+        group.add(stretch);
+        stands.push({ object: stretch, centre: [x, z], radius: GRASS_STRETCH / 2 + reach, within: 41 });
     });
-
-    const rocks = new InstancedMesh(stone(), new MeshLambertMaterial({ color: '#6f6c66' }), stones.length);
-
-    stones.forEach(({ position, seed }, instance) => {
-        const size = 0.09 + noise(seed * 53, 1) * 0.36;
-
-        placement.position.set(position[0], position[1] + size * 0.15, position[2]);
-        placement.rotation.set(seed * 11, seed * 71, seed * 5);
-        placement.scale.set(size, size * 0.6, size * (0.7 + noise(seed * 59, 2) * 0.6));
-        placement.updateMatrix();
-        rocks.setMatrixAt(instance, placement.matrix);
-        rocks.setColorAt(instance, tint.setScalar(0.7 + noise(seed * 61, 4) * 0.5));
-    });
-
-    rocks.receiveShadow = true;
-    group.add(rocks);
 
     return { group, stands };
+}
+
+/** Something small that grows or lies by the path. */
+interface Rooted {
+    position: Vec3;
+    seed: number;
+    /** Metres from the path. */
+    gap: number;
 }
 
 /** A part of the scenery drawn in one go, which the scene hides when it is out of sight. */
@@ -449,8 +422,9 @@ export interface Stand {
  * One cutout shared by the forest. Close up, six staggered fans of branches give the crown
  * depth as we run past it. Further back two crossed planes suffice.
  */
-export function buildFirs(ground: Ground, clearings: Vec3[], detail: Detail) {
+export function buildFirs(ground: Ground, clearings: Vec3[], detail: Detail, smoothed: boolean) {
     const find = ground.sideAt;
+    const firs: Standing['firs'] = [];
     const span = ground.reach + TREE_CELL;
     const plots = new Map<string, { near: Fir[]; far: Fir[] }>();
 
@@ -460,12 +434,14 @@ export function buildFirs(ground: Ground, clearings: Vec3[], detail: Detail) {
             const side = find(treeX, treeZ);
             const { gap } = side;
             const seed = noise(treeX * 1.7, treeZ * 1.3);
+            // Where a full-grown fir would crowd the path, a young one may still grow.
+            const young = gap < TREE_CLEARANCE || seed > density(treeX, treeZ, gap);
 
-            if (gap < TREE_CLEARANCE || gap > EDGE.to - 8 || seed > density(treeX, treeZ, gap)) {
+            if (gap < SAPLING.from || gap > (young ? SAPLING.to : EDGE.to - 8) || (young && noise(seed, 91) > 0.3)) {
                 continue;
             }
 
-            if (clearings.some((spot) => Math.hypot(spot[0] - treeX, spot[2] - treeZ) < 8)) {
+            if (clearings.some((spot) => Math.hypot(spot[0] - treeX, spot[2] - treeZ) < (young ? 5 : 8))) {
                 continue;
             }
 
@@ -473,19 +449,33 @@ export function buildFirs(ground: Ground, clearings: Vec3[], detail: Detail) {
             const plot = plots.get(key) ?? { near: [], far: [] };
             const cluster = gap < detail.modelledWithin ? plot.near : plot.far;
 
-            cluster.push({ position: [treeX, ground.heightAt(treeX, treeZ, side) - 0.2, treeZ], seed });
+            cluster.push({
+                position: [treeX, ground.heightAt(treeX, treeZ, side) - 0.2, treeZ],
+                seed,
+                young,
+                distance: side.distance,
+            });
             plots.set(key, plot);
         }
     }
 
-    // The light on the needles is painted once and tinted by the sky. No per-pixel lamps on overlapping leaves.
-    const material = new MeshBasicMaterial({
-        map: firPicture(detail),
-        alphaTest: 0.38,
-        vertexColors: true,
-        side: DoubleSide,
-        toneMapped: false,
-    });
+    const crown = firPicture(detail.fineTextures ? 1 : 0.5);
+    const map = new CanvasTexture(crown);
+
+    map.colorSpace = SRGBColorSpace;
+
+    const material = airy(
+        new MeshBasicMaterial({
+            map,
+            alphaTest: 0.38,
+            // Where solid edges are smoothed, the same samples smooth those of the cutouts.
+            alphaToCoverage: smoothed,
+            vertexColors: true,
+            side: DoubleSide,
+            toneMapped: false,
+        }),
+        FIR,
+    );
     const [near, far] = [firCrown(true), firCrown(false)];
     const group = new Group();
     const stands: Stand[] = [];
@@ -496,28 +486,31 @@ export function buildFirs(ground: Ground, clearings: Vec3[], detail: Detail) {
         const [column, row] = key.split(':').map(Number);
         const stand = new Group();
 
-        for (const firs of [plot.near, plot.far]) {
-            if (!firs.length) {
+        for (const plotted of [plot.near, plot.far]) {
+            if (!plotted.length) {
                 continue;
             }
 
-            const close = firs === plot.near;
-            const mesh = new InstancedMesh(close ? near : far, material, firs.length);
-            firs.forEach(({ position, seed }, instance) => {
-                const kind = Math.min(Math.floor(noise(seed * 3, 11) * FIRS.length * 1.15), FIRS.length - 1);
-                const size = 0.8 + noise(seed * 31, seed * 57) * 0.7;
-                const width = FIRS[kind].radius * 2.6 * size;
+            const mesh = new InstancedMesh(plotted === plot.near ? near : far, material, plotted.length);
 
+            plotted.forEach(({ position, seed, young, distance }, instance) => {
+                const kind = young
+                    ? FIRS.length - 1
+                    : Math.min(Math.floor(noise(seed * 3, 11) * FIRS.length * 1.15), FIRS.length - 1);
+                const size = (0.8 + noise(seed * 31, seed * 57) * 0.7) * (young ? 0.45 + 0.3 * noise(seed, 93) : 1);
+                const width = FIRS[kind].radius * 2.6 * size;
+                const height = FIRS[kind].height * size * (0.9 + noise(seed * 13, 2) * 0.4);
+
+                firs.push({ position, height, width, distance });
                 placement.position.set(...position);
                 placement.rotation.set((noise(seed, 3) - 0.5) * 0.08, seed * 61, (noise(seed, 4) - 0.5) * 0.08);
-                placement.scale.set(width, FIRS[kind].height * size * (0.9 + noise(seed * 13, 2) * 0.4), width);
+                placement.scale.set(width, height, width);
                 placement.updateMatrix();
                 mesh.setMatrixAt(instance, placement.matrix);
                 const shade = 0.67 + noise(seed * 7, 5) * 0.6;
                 mesh.setColorAt(instance, tint.setRGB(shade * (0.8 + noise(seed, 7) * 0.55), shade, shade));
             });
 
-            mesh.castShadow = close;
             stand.add(mesh);
         }
 
@@ -525,7 +518,7 @@ export function buildFirs(ground: Ground, clearings: Vec3[], detail: Detail) {
         stands.push({ object: stand, centre: [(column + 0.5) * PLOT, (row + 0.5) * PLOT], radius: PLOT * 0.75 + 4 });
     }
 
-    return { group, stands, material };
+    return { group, stands, firs, crown };
 }
 
 /** Undulating, overlapping skylines. Darker at the crest, fading into the colour of the mist at their feet. */
@@ -537,19 +530,21 @@ export function buildRidges(ground: Ground) {
 
     for (let ring = 0; ring < 3; ring++) {
         const radius = ground.reach + 110 + ring * 155;
-        const shade = 0.47 + ring * 0.155;
+        const shade = 0.7 + ring * 0.09;
 
         for (let i = 0; i <= steps; i++) {
             const angle = (i / steps) * Math.PI * 2;
             const [x, z] = [Math.cos(angle), Math.sin(angle)];
-            const hill = drift(x * 6 + ring * 32, z * 6);
-            const height = 18 + ring * 17 + hill * (33 + ring * 18) + noise(i % steps, ring) * 7;
+            // The low, wooded hills of Brittany: long curves, with the tops of trees for an edge.
+            const hill = drift(x * 3.4 + ring * 32, z * 3.4);
+            const height = 15 + ring * 12 + hill * (22 + ring * 13) + noise(i % steps, ring) * 1.8;
             const index = positions.length / 3;
 
-            for (const y of [0, height]) {
+            // They start above the plain: below, the sky itself is the mist that hides their feet.
+            for (const y of [10, height]) {
                 positions.push(ground.centre[0] + x * radius, ground.plain + y, ground.centre[2] + z * radius);
             }
-            colors.push(1, 1, 1, shade * 0.83, shade, shade * 1.1);
+            colors.push(1, 1, 1, shade * 0.94, shade, shade * 1.04);
 
             if (i < steps) {
                 faces.push(index, index + 2, index + 1, index + 1, index + 2, index + 3);
@@ -563,67 +558,90 @@ export function buildRidges(ground: Ground) {
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
     geometry.setIndex(faces);
 
-    return new Mesh(geometry, new MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false }));
+    return new Mesh(geometry, airy(new MeshBasicMaterial({ vertexColors: true, toneMapped: false }), RIDGE));
 }
 
-/** Banks of mist lying among the firs, which take the colour of the horizon. */
-export function buildMist(path: RunnerPath, ground: Ground) {
-    const material = new SpriteMaterial({
-        map: softDisc(),
-        transparent: true,
-        opacity: 0.09,
-        depthWrite: false,
-        fog: false,
-    });
-    const group = new Group();
-    const stands: Stand[] = [];
-
-    for (let distance = 10; distance < path.points.length - 10; distance += 18) {
-        const side = noise(distance, 71) > 0.5 ? 1 : -1;
-        const [x, , z] = beside(path, distance, side * (20 + noise(distance, 73) * 38));
-        const bank = new Sprite(material);
-
-        bank.position.set(x, ground.heightAt(x, z) + 1.6 + noise(distance, 79) * 1.6, z);
-        bank.scale.set(46 + noise(distance, 83) * 40, 5 + noise(distance, 89) * 4, 1);
-        group.add(bank);
-        stands.push({ object: bank, centre: [x, z], radius: bank.scale.x / 2 });
-    }
-
-    return { group, material, stands };
-}
-
-/** A soft halo around something that shines, brighter than the scene's lighting alone would make it. */
-export function glow(color: ColorRepresentation, size: number) {
-    const halo = new Sprite(
-        new SpriteMaterial({
-            map: softDisc(),
-            color,
-            transparent: true,
-            blending: AdditiveBlending,
-            depthWrite: false,
-            fog: false,
-        }),
+/** Halos around things that shine, brighter than the scene's lighting alone would make them, drawn in one go. */
+function glows(spots: Vec3[], size: number) {
+    const halos = new InstancedMesh(
+        new PlaneGeometry(size, size),
+        airy(
+            new MeshBasicMaterial({
+                map: haloPicture(),
+                transparent: true,
+                blending: AdditiveBlending,
+                depthWrite: false,
+                toneMapped: false,
+            }),
+            HALO,
+        ),
+        spots.length,
     );
 
-    halo.scale.set(size, size, 1);
+    spots.forEach((spot, index) => halos.setMatrixAt(index, new Matrix4().makeTranslation(...spot)));
 
-    return halo;
+    return halos;
+}
+
+/** Sunlight coming down between the firs, along the first `until` metres of the path. */
+export function buildShafts(path: RunnerPath, until: number) {
+    const shafts = new InstancedMesh(
+        new PlaneGeometry(1, 1),
+        airy(
+            new MeshBasicMaterial({
+                transparent: true,
+                opacity: 0.15,
+                blending: AdditiveBlending,
+                depthWrite: false,
+                side: DoubleSide,
+                toneMapped: false,
+            }),
+            SHAFT,
+        ),
+        Math.floor(until / SHAFT_EVERY),
+    );
+
+    for (let index = 0; index < shafts.count; index++) {
+        const [x, y, z] = beside(path, (index + 1) * SHAFT_EVERY, (noise(index, 17) - 0.5) * 40, 2.4);
+
+        shafts.setMatrixAt(index, new Matrix4().makeScale(0.8 + noise(index, 19) * 2, 17, 1).setPosition(x, y, z));
+    }
+
+    // The strips are laid out by the shader, where three's own bounds do not follow them.
+    shafts.frustumCulled = false;
+
+    return shafts;
+}
+
+/** A lamp among the props. One light serves them all, from the one the runner is nearest to. */
+export interface Lamp {
+    position: Vector3;
+    power: number;
+    range: number;
+    /** How far along the path it hangs. */
+    distance: number;
+    /** Canvas it hangs under, which glows with it. */
+    cloth?: MeshLambertMaterial;
 }
 
 export interface Arch {
     group: Group;
-    halo: SpriteMaterial | null;
-    /** Bulbs and the light they throw, for arches that are reached at night. */
+    outlines: Standing['outlines'];
+    contacts: Spot[];
+    /** Its string of bulbs, and the lamp they make together, for arches that are reached at night. */
     bulbs: MeshBasicMaterial | null;
-    light: PointLight | null;
+    lamp: Lamp | null;
 }
+
+/** An arch, in metres: the radius of its curve and of its tube, and how high its legs go before they bend. */
+export const ARCH = { radius: 3.7, tube: 0.55, leg: 1.7 };
 
 /**
  * An inflatable arch across the path at `distance`, as at a real start line: guyed and weighted, a timing mat
  * under it and barriers leading up to it.
  */
 export function buildArch(path: RunnerPath, distance: number, lit: boolean, skin: CanvasTexture): Arch {
-    const [radius, tube, leg] = [3.7, 0.55, 1.7];
+    const { radius, tube, leg } = ARCH;
     const spine: Vector3[] = [new Vector3(radius, 0, 0), new Vector3(radius, leg * 0.5, 0)];
 
     for (let step = 0; step <= 14; step++) {
@@ -635,8 +653,8 @@ export function buildArch(path: RunnerPath, distance: number, lit: boolean, skin
     spine.push(new Vector3(-radius, leg * 0.5, 0), new Vector3(-radius, 0, 0));
 
     const body = new Mesh(
-        new TubeGeometry(new CatmullRomCurve3(spine, false, 'catmullrom', 0.15), 72, tube, 16),
-        new MeshLambertMaterial({ map: skin, emissiveMap: skin, emissive: '#ffebe0', emissiveIntensity: 0.38 }),
+        new TubeGeometry(new CatmullRomCurve3(spine, false, 'catmullrom', 0.5), 72, tube, 16),
+        airy(new MeshLambertMaterial({ map: skin, emissiveMap: skin, emissive: '#ffebe0', emissiveIntensity: 0.38 })),
     );
     const fittings: BufferGeometry[] = [
         part(new BoxGeometry(radius * 2 - 0.4, 0.03, 1.1), '#1b1b1f', new Matrix4().makeTranslation(0, 0.02, 0), false),
@@ -686,42 +704,78 @@ export function buildArch(path: RunnerPath, distance: number, lit: boolean, skin
     group.add(body, new Mesh(mergeGeometries(fittings), roundedMaterial()));
 
     let bulbs: MeshBasicMaterial | null = null;
-    let light: PointLight | null = null;
-    let halo: SpriteMaterial | null = null;
 
     if (lit) {
-        const string: BufferGeometry[] = [];
+        const hung = Array.from({ length: 19 }, (_, index): Vec3 => {
+            const turn = (index / 18) * Math.PI;
+            const reach = radius - tube - 0.1;
 
-        for (let index = 0; index <= 16; index++) {
-            const turn = (index / 16) * Math.PI;
+            return [Math.cos(turn) * reach, leg + Math.sin(turn) * reach, -0.3];
+        });
+        const string = glows(hung, 1.5);
 
-            string.push(
-                new IcosahedronGeometry(0.09, 0).applyMatrix4(
-                    new Matrix4().makeTranslation(
-                        Math.cos(turn) * (radius - tube - 0.1),
-                        leg + Math.sin(turn) * (radius - tube - 0.1),
-                        -0.15,
-                    ),
-                ),
-            );
-        }
-
-        const around = glow(PALETTE.bulb, 15);
-
-        around.position.set(0, leg + radius * 0.55, -0.4);
-        halo = around.material;
-        bulbs = new MeshBasicMaterial({ color: PALETTE.bulb, fog: false });
-        light = new PointLight(PALETTE.bulb, 0, 30, 1.6);
-        light.position.set(0, 3.2, -2.4);
-        group.add(new Mesh(mergeGeometries(string), bulbs), light, around);
+        bulbs = string.material;
+        group.add(string);
     }
 
-    group.traverse((child) => {
-        child.castShadow = child instanceof Mesh && !(child.material instanceof MeshBasicMaterial);
-    });
     place(group, path, distance, 0);
+    group.updateMatrixWorld();
 
-    return { group, halo, bulbs, light };
+    const outlines = [outline(group, distance, archOutline(radius, tube, leg))];
+    const contacts: Spot[] = [];
+
+    for (const side of [-1, 1]) {
+        const { x, z } = group.localToWorld(new Vector3(side * radius, 0, 0));
+
+        contacts.push({ x, z, radius: 1.7, strength: 0.75 });
+
+        for (let panel = 0; panel < 3; panel++) {
+            const [near, far] = [-1.1 - panel * 2.55, -3.5 - panel * 2.55];
+            const across = side * (radius - 0.55);
+
+            outlines.push(
+                outline(group, distance, [
+                    [across, 0.3, near],
+                    [across, 1.05, near],
+                    [across, 1.05, far],
+                    [across, 0.3, far],
+                ]),
+            );
+        }
+    }
+
+    const lamp = lit
+        ? { position: group.localToWorld(new Vector3(0, 3.2, -2.4)), power: 40, range: 30, distance }
+        : null;
+
+    return { group, outlines, contacts, bulbs, lamp };
+}
+
+/** The outline of an arch seen from the front: up its outer side and back down its inner one. */
+function archOutline(radius: number, tube: number, leg: number): Vec3[] {
+    const side = (reach: number) => [
+        [reach, 0, 0] as Vec3,
+        ...Array.from({ length: 15 }, (_, step): Vec3 => {
+            const turn = (step / 14) * Math.PI;
+
+            return [Math.cos(turn) * reach, leg + Math.sin(turn) * reach, 0];
+        }),
+        [-reach, 0, 0] as Vec3,
+    ];
+
+    return [...side(radius + tube), ...side(radius - tube).reverse()];
+}
+
+/** A flat outline of an object, taken from its own axes to the ground it stands on. */
+function outline(object: Object3D, distance: number, corners: Vec3[]): Standing['outlines'][number] {
+    return {
+        distance,
+        corners: corners.map(([across, height, along]) => {
+            const { x, z } = object.localToWorld(new Vector3(across, height, along));
+
+            return [x, height, z];
+        }),
+    };
 }
 
 /** A race named on the flag that flies its colour. */
@@ -742,8 +796,9 @@ export function buildProp(
 ) {
     const group = new Group();
     const clearings: Vec3[] = [];
-    const lights: SpriteMaterial[] = [];
-    const lamps: PointLight[] = [];
+    const lights: MeshBasicMaterial[] = [];
+    const lamps: Lamp[] = [];
+    const standing: Standing = { firs: [], outlines: [], contacts: [], lamps: [] };
     const material = roundedMaterial();
 
     if (kind === 'flags') {
@@ -756,7 +811,15 @@ export function buildProp(
             // Each is planted a little differently, as by hand.
             feather.rotation.y += (noise(index, 5) - 0.5) * 0.5;
             feather.rotation.z = (noise(index, 6) - 0.5) * 0.06;
+            feather.updateMatrixWorld();
             group.add(feather);
+            standing.outlines.push(
+                outline(feather, stop + 8 + index * 2.7, [
+                    ...SAIL.map(([height, from]): Vec3 => [from, height, 0]),
+                    ...SAIL.map(([height, , to]): Vec3 => [to, height, 0]).reverse(),
+                ]),
+            );
+            standing.contacts.push({ x: feather.position.x, z: feather.position.z, radius: 0.5, strength: 0.7 });
         });
     }
 
@@ -766,55 +829,58 @@ export function buildProp(
         const bodies = new InstancedMesh(lanternFrame(), material, count);
         const flames = new InstancedMesh(
             new CylinderGeometry(0.075, 0.085, 0.26, 10).translate(0, 1.32, 0),
-            new MeshBasicMaterial({ color: '#ffe2ad' }),
+            airy(new MeshBasicMaterial({ color: '#ffe0a0', toneMapped: false })),
             count,
         );
-        const light = glow(PALETTE.bulb, 2.4);
+        const lit: Vec3[] = [];
 
-        group.add(bodies, flames);
-        lights.push(light.material);
         for (let index = 0; index < count; index++) {
-            const halo = light.clone();
+            const side = index % 2 === 0 ? -1 : 1;
 
-            place(lantern, path, stop + 6.5 + index * 3.1, index % 2 === 0 ? 2.75 : -2.75);
-            lantern.rotation.y += (index % 2 === 0 ? Math.PI : 0) + (noise(index, 8) - 0.5) * 0.4;
-            halo.position.copy(lantern.position).setY(lantern.position.y + 1.32);
+            // The nearest stands on the left: on the right it would hide behind the page's rail of stages.
+            place(lantern, path, stop + 6.5 + index * 3.1, side * 2.75);
+            lantern.rotation.y += (side > 0 ? Math.PI : 0) + (noise(index, 8) - 0.5) * 0.4;
             lantern.updateMatrix();
             bodies.setMatrixAt(index, lantern.matrix);
             flames.setMatrixAt(index, lantern.matrix);
-            group.add(halo);
+
+            const { x, y, z } = lantern.position;
+
+            lit.push([x, y + 1.32, z]);
+            standing.lamps.push({ x, z, radius: 4.6, strength: 0.9 });
+            standing.contacts.push({ x, z, radius: 0.4, strength: 0.6 });
         }
 
-        const warmth = new PointLight(PALETTE.bulb, 0, 26, 1.5);
+        const halos = glows(lit, 3.4);
 
-        warmth.position.set(...beside(path, stop + 13, 0, 1.6));
-        lamps.push(warmth);
-        group.add(warmth);
+        lights.push(halos.material);
+        group.add(bodies, flames, halos);
     }
 
     if (kind === 'refreshments') {
-        const table = refreshmentStand(material);
+        const { stand: table, canopy } = refreshmentStand(material);
 
         stand(table, path, stop, 14, 4.3, 4.4);
 
         // A lamp hung under the canopy: the stand is reached at dusk.
-        const lamp = new PointLight(PALETTE.bulb, 0, 14, 1.4);
-        const halo = glow(PALETTE.bulb, 1.6);
+        const halo = glows([[0, 2.0, -0.4]], 2.6);
 
-        lamp.position.set(0, 2.05, 0);
-        halo.position.set(0, 2.1, 0);
-        table.add(lamp, halo);
-        lamps.push(lamp);
+        table.add(halo);
+        table.updateMatrixWorld();
+        lamps.push({
+            position: table.localToWorld(new Vector3(0.2, 1.95, -0.2)),
+            power: 9,
+            range: 13,
+            distance: stop + 14,
+            cloth: canopy,
+        });
         lights.push(halo.material);
+        standing.contacts.push({ x: table.position.x, z: table.position.z, radius: 3, strength: 0.5 });
         clearings.push([table.position.x, table.position.y, table.position.z]);
         group.add(table);
     }
 
-    group.traverse((child) => {
-        child.castShadow = child instanceof Mesh && !(child.material instanceof MeshBasicMaterial);
-    });
-
-    return { group, clearings, lights, lamps };
+    return { group, clearings, lights, lamps, standing };
 }
 
 /** Stands an object on the path's level at `distance`, `lateral` metres to its right, facing the way the runners go. */
@@ -853,6 +919,9 @@ function stand(object: Object3D, path: RunnerPath, stop: number, ahead: number, 
 interface Fir {
     position: Vec3;
     seed: number;
+    young: boolean;
+    /** How far along the path it stands. */
+    distance: number;
 }
 
 const FIRS = [
@@ -865,6 +934,8 @@ const PLOT = 56;
 /** Both shapes use the same picture. Near the track each half is turned and shaded separately. */
 function firCrown(close: boolean) {
     const positions: number[] = [];
+    /** Which way the fan runs, where a normal would be: the shader tells from it when the fan is seen edge on. */
+    const runs: number[] = [];
     const uvs: number[] = [];
     const colors: number[] = [];
     const faces: number[] = [];
@@ -884,6 +955,7 @@ function firCrown(close: boolean) {
                 const tone = shade * (y ? 1.35 : 0.65);
 
                 positions.push(Math.cos(angle) * offset, y * height, Math.sin(angle) * offset);
+                runs.push(Math.cos(angle), 0, Math.sin(angle));
                 uvs.push(0.5 + side * edge, y);
                 colors.push(tone, tone, tone);
             }
@@ -895,6 +967,7 @@ function firCrown(close: boolean) {
     const geometry = new BufferGeometry();
 
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(runs), 3));
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
     geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
     geometry.setIndex(faces);
@@ -902,77 +975,20 @@ function firCrown(close: boolean) {
     return geometry;
 }
 
-/** Draw the silhouette down to sprays of needles once, instead of modelling every bough on every tree. */
-function firPicture(detail: Detail) {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    const next = sequence(31);
-
-    const scale = detail.fineTextures ? 1 : 0.5;
-    canvas.width = 512 * scale;
-    canvas.height = 1024 * scale;
-
-    if (context) {
-        context.scale(scale, scale);
-        const branch = (x: number, y: number, dx: number, dy: number, thick: number, color: string) => {
-            context.fillStyle = color;
-            context.beginPath();
-            context.moveTo(x - thick * 0.4, y - thick);
-            context.lineTo(x + dx, y + dy);
-            context.lineTo(x + thick * 0.4, y + thick);
-            context.fill();
-        };
-
-        context.fillStyle = PALETTE.trunk;
-        context.beginPath();
-        context.moveTo(244, 1024);
-        context.lineTo(256, 2);
-        context.lineTo(268, 1024);
-        context.fill();
-
-        for (const side of [-1, 1]) {
-            for (let layer = 37; layer >= 0; layer--) {
-                const share = (layer + next()) / 38;
-                const y = 8 + share * 777;
-                const length = (13 + share ** 0.8 * 205) * (0.47 + next() * 0.53);
-                const drop = length * (0.18 + next() * 0.58);
-                const shade = PALETTE.fir[Math.floor(next() * PALETTE.fir.length)];
-
-                branch(256, y, side * length, drop, 2 + share * 3, PALETTE.trunk);
-                for (let twig = 0; twig < 23; twig++) {
-                    const along = twig / 23;
-                    const x = 256 + side * along * length;
-                    const base = y + along * drop;
-                    const reach = (8 + length * 0.25) * (1 - 0.5 * along) * (0.45 + next() * 0.75);
-                    const hang = (next() - 0.24) * reach * 2;
-                    const color = next() < 0.65 ? shade : PALETTE.fir[0];
-
-                    branch(x, base, side * reach, hang, 4 + share * 6, color);
-                    for (let spray = 0; spray < 6; spray++) {
-                        const t = spray / 6;
-                        const dx = side * reach * (0.1 + next() * 0.45);
-                        const dy = reach * (next() - 0.25);
-
-                        branch(
-                            x + side * reach * t,
-                            base + hang * t,
-                            dx,
-                            dy,
-                            2 + next() * 4,
-                            spray % 3 ? color : shade,
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    const texture = new CanvasTexture(canvas);
-
-    texture.colorSpace = SRGBColorSpace;
-
-    return texture;
-}
+/** A feather flag's cloth, row by row from its foot up: the height, then where it leaves the pole and where it ends. */
+const SAIL: [number, number, number][] = [
+    [0.95, 0.02, 0.78],
+    [1.45, 0.02, 0.82],
+    [1.95, 0.02, 0.85],
+    [2.4, 0.02, 0.88],
+    [2.8, 0.03, 0.9],
+    [3.15, 0.055, 0.9],
+    [3.45, 0.095, 0.885],
+    [3.7, 0.16, 0.85],
+    [3.88, 0.24, 0.8],
+    [4.0, 0.33, 0.73],
+    [4.07, 0.43, 0.64],
+];
 
 /** A feather flag in a race's colour, its name down the cloth, on a pole that bends under it. */
 function featherFlag(flag: RaceFlag, emblem: HTMLImageElement | null, material: Material) {
@@ -983,23 +999,16 @@ function featherFlag(flag: RaceFlag, emblem: HTMLImageElement | null, material: 
         new Vector3(0.36, 4.05, 0),
         new Vector3(0.62, 4.12, 0),
     ]);
-    const cloth = new Shape();
-
-    cloth.moveTo(0.02, 0.95);
-    cloth.lineTo(0.02, 2.4);
-    cloth.quadraticCurveTo(0.03, 3.6, 0.36, 4.03);
-    cloth.quadraticCurveTo(0.56, 4.14, 0.66, 4.05);
-    cloth.quadraticCurveTo(0.95, 3.3, 0.86, 2.2);
-    cloth.lineTo(0.78, 0.95);
-    cloth.closePath();
-
-    const sail = new ShapeGeometry(cloth, 6);
-    const position = sail.getAttribute('position');
-    const uv = sail.getAttribute('uv');
+    const sail = new PlaneGeometry(1, 1, 6, SAIL.length - 1);
+    const [position, uv] = [sail.getAttribute('position'), sail.getAttribute('uv')];
 
     for (let index = 0; index < position.count; index++) {
+        const [height, from, to] = SAIL[Math.round(uv.getY(index) * (SAIL.length - 1))];
+        const across = from + (to - from) * uv.getX(index);
+
+        position.setXYZ(index, across, height, 0);
         // Mirrored, so the name reads the right way round from where the runners come.
-        uv.setXY(index, 1 - position.getX(index) / 0.95, (position.getY(index) - 0.95) / 3.2);
+        uv.setXY(index, 1 - across / 0.95, (height - 0.95) / 3.2);
     }
 
     const group = new Group();
@@ -1020,13 +1029,16 @@ function featherFlag(flag: RaceFlag, emblem: HTMLImageElement | null, material: 
         ),
         new Mesh(
             sail,
-            new MeshLambertMaterial({
-                map: print,
-                emissiveMap: print,
-                emissive: '#ffffff',
-                emissiveIntensity: 0.35,
-                side: DoubleSide,
-            }),
+            airy(
+                new MeshLambertMaterial({
+                    map: print,
+                    emissiveMap: print,
+                    emissive: '#ffffff',
+                    emissiveIntensity: 0.22,
+                    side: DoubleSide,
+                }),
+                CLOTH,
+            ),
         ),
     );
 
@@ -1062,13 +1074,15 @@ function lanternFrame() {
 /** A canopy over a trestle table of cups, water and oranges, with its sign: a refreshment point. */
 function refreshmentStand(material: Material) {
     const [half, eave, peak] = [1.7, 2.25, 3.25];
-    const parts: BufferGeometry[] = [
+    const canvas: BufferGeometry[] = [
         part(
             new ConeGeometry(half * 1.5, peak - eave, 4, 1, true),
             PALETTE.canvas,
             new Matrix4().makeTranslation(0, (peak + eave) / 2, 0).multiply(new Matrix4().makeRotationY(Math.PI / 4)),
             false,
         ),
+    ];
+    const parts: BufferGeometry[] = [
         // The table, its cloth down to the grass on the side the runners pass.
         part(new BoxGeometry(0.85, 0.05, 2.7), '#e9e4d8', new Matrix4().makeTranslation(0.95, 0.82, 0), false),
         part(new BoxGeometry(0.02, 0.8, 2.7), PALETTE.brand, new Matrix4().makeTranslation(1.37, 0.42, 0), false),
@@ -1139,8 +1153,8 @@ function refreshmentStand(material: Material) {
             [-half, -half],
         ],
     ]) {
-        parts.push(
-            strut([from[0], eave, from[1]], [to[0], eave, to[1]], 0.02, '#d9d9dc'),
+        parts.push(strut([from[0], eave, from[1]], [to[0], eave, to[1]], 0.02, '#d9d9dc'));
+        canvas.push(
             // The valance that hangs from the eave on each side.
             part(
                 new BoxGeometry(Math.abs(to[0] - from[0]) + Math.abs(to[1] - from[1]) + 0.04, 0.34, 0.02),
@@ -1188,16 +1202,31 @@ function refreshmentStand(material: Material) {
     // The back wall, away from the path, and the sign over the side the runners come from.
     const wall = new Mesh(
         new PlaneGeometry(half * 2, eave - 0.3),
-        new MeshLambertMaterial({ color: PALETTE.brand, side: DoubleSide }),
+        airy(new MeshLambertMaterial({ color: '#7a1512', side: DoubleSide })),
     );
     const sign = new Mesh(
         new PlaneGeometry(half * 2, 0.5),
-        new MeshLambertMaterial({
-            map: lettering('Ravitaillement', PALETTE.brand, PALETTE.paper),
-            side: DoubleSide,
-            emissive: '#ffffff',
-            emissiveIntensity: 0.45,
-        }),
+        airy(
+            new MeshLambertMaterial({
+                map: lettering('Ravitaillement', PALETTE.brand, PALETTE.paper),
+                side: DoubleSide,
+                emissive: '#ffffff',
+                emissiveIntensity: 0.45,
+            }),
+        ),
+    );
+
+    const roof = mergeGeometries(canvas);
+    const [heights, tones] = [roof.getAttribute('position'), roof.getAttribute('color')];
+
+    for (let index = 0; index < heights.count; index++) {
+        const shade = 1 - 0.6 * ease((heights.getY(index) - eave) / (peak - eave));
+
+        tones.setXYZ(index, tones.getX(index) * shade, tones.getY(index) * shade, tones.getZ(index) * shade);
+    }
+
+    const canopy = airy(
+        new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, emissive: PALETTE.bulb, emissiveIntensity: 0 }),
     );
 
     sign.material.emissiveMap = sign.material.map;
@@ -1205,9 +1234,9 @@ function refreshmentStand(material: Material) {
     wall.rotation.y = Math.PI / 2;
     sign.position.set(0, eave - 0.16, -half - 0.03);
     sign.rotation.y = Math.PI;
-    group.add(new Mesh(mergeGeometries(parts), material), wall, sign);
+    group.add(new Mesh(mergeGeometries(parts), material), new Mesh(roof, canopy), wall, sign);
 
-    return group;
+    return { stand: group, canopy };
 }
 
 /** A crowd barrier, two and a half metres of it, with a banner in the event's red across its bars. */
@@ -1260,7 +1289,7 @@ const LOGO_HEIGHT = 1.14;
 
 /** The material of what is manufactured: coloured per vertex like the rest, but rounded where it is round. */
 function roundedMaterial() {
-    return new MeshLambertMaterial({ vertexColors: true });
+    return airy(new MeshLambertMaterial({ vertexColors: true }));
 }
 
 /** The skin of an inflatable arch: the event's red, sewn in panels, its name and its logo printed along it. */
@@ -1433,42 +1462,16 @@ function density(x: number, z: number, gap: number) {
     return (gap < 12 ? 0.5 : gap < 45 ? 0.85 : gap < 75 ? 0.6 : 0.35) * (0.35 + 0.65 * clump);
 }
 
-/** A white disc that fades to nothing at its edge, shared by the mist and the halos. */
-let disc: CanvasTexture | null = null;
-
-function softDisc() {
-    if (!disc) {
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-
-        canvas.width = canvas.height = 128;
-
-        if (context) {
-            const fade = context.createRadialGradient(64, 64, 0, 64, 64, 64);
-
-            fade.addColorStop(0, 'rgba(255, 255, 255, 1)');
-            fade.addColorStop(0.4, 'rgba(255, 255, 255, 0.45)');
-            fade.addColorStop(1, 'rgba(255, 255, 255, 0)');
-            context.fillStyle = fade;
-            context.fillRect(0, 0, 128, 128);
-        }
-
-        disc = new CanvasTexture(canvas);
-    }
-
-    return disc;
-}
-
 /** The colour of the soil at a place: moss, grass, bare earth worn beside the path, needles under the firs. */
 function soil(target: Color, x: number, z: number, gap: number) {
     const moss = drift(x / 17, z / 17);
     const litter = drift(x / 7 + 40, z / 7 - 12);
 
-    target.set(PALETTE.grass[0]).lerp(SOIL.moss, moss * 0.8);
-    target.lerp(SOIL.litter, ease((litter - 0.45) / 0.3) * ease((gap - 5) / 8) * 0.75);
-    target.lerp(SOIL.earth, (1 - ease((gap - 1.6) / 2.6)) * 0.7);
+    target.set(PALETTE.grass[0]).lerp(EARTH.moss, moss * 0.8);
+    target.lerp(EARTH.litter, ease((litter - 0.45) / 0.3) * ease((gap - 5) / 8) * 0.75);
+    target.lerp(EARTH.earth, (1 - ease((gap - 1.6) / 2.6)) * 0.7);
 
-    return target.lerp(SOIL.plain, ease((gap - EDGE.from) / (EDGE.to - EDGE.from)));
+    return target.lerp(EARTH.plain, ease((gap - EDGE.from) / (EDGE.to - EDGE.from)));
 }
 
 /** Noise that changes smoothly from place to place, between 0 and 1: two octaves of it. */
@@ -1485,162 +1488,6 @@ function drift(x: number, z: number) {
     return smooth(x, z) * 0.65 + smooth(x * 2.7 + 5, z * 2.7 + 3) * 0.35;
 }
 
-/** A sequence of repeatable numbers between 0 and 1, for drawing the same texture on every visit. */
-function sequence(seed: number) {
-    let state = seed;
-
-    return () => {
-        state = (state * 1664525 + 1013904223) % 4294967296;
-
-        return state / 4294967296;
-    };
-}
-
-function tiling(canvas: HTMLCanvasElement, detail: Detail) {
-    const texture = new CanvasTexture(canvas);
-
-    texture.wrapS = texture.wrapT = RepeatWrapping;
-    texture.anisotropy = detail.fineTextures ? 4 : 2;
-    texture.colorSpace = SRGBColorSpace;
-
-    return texture;
-}
-
-/** Only repeat marks that cross an edge, with the same shape on both sides of the seam. */
-function speckle(
-    context: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    radius: number,
-    aspect: number,
-    angle: number,
-) {
-    const { width, height } = context.canvas;
-
-    for (let u = x + radius > width ? x - width : x; u < width + radius; u += width) {
-        for (let v = y + radius > height ? y - height : y; v < height + radius; v += height) {
-            context.beginPath();
-            context.ellipse(u, v, radius, radius * aspect, angle, 0, Math.PI * 2);
-            context.fill();
-        }
-    }
-}
-
-/** Speckled light and dark, to break up the ground's colour and give its surface a grain up close. */
-function soilTexture(detail: Detail) {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    const next = sequence(7);
-
-    const size = detail.fineTextures ? 512 : 256;
-    canvas.width = canvas.height = size;
-
-    if (context) {
-        context.fillStyle = '#c9c9c9';
-        context.fillRect(0, 0, size, size);
-
-        for (let mark = 0; mark < 9000; mark++) {
-            const [x, y, radius, shade] = [
-                next() * size,
-                next() * size,
-                ((1 + next() * next() * 9) * size) / 512,
-                next(),
-            ];
-
-            context.fillStyle =
-                shade > 0.5 ? `rgba(255, 255, 255, ${0.05 + next() * 0.16})` : `rgba(0, 0, 0, ${0.05 + next() * 0.2})`;
-
-            speckle(context, x, y, radius, 0.2 + next() * 0.48, next() * Math.PI);
-        }
-    }
-
-    return tiling(canvas, detail);
-}
-
-/** Gravel across the width of the path: stones, two darker ruts, a little grass down the middle, ragged edges. */
-function gravelTexture(detail: Detail) {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    const next = sequence(19);
-    const [width, height] = [256, 1024];
-
-    canvas.width = width;
-    canvas.height = height;
-
-    if (context) {
-        context.fillStyle = PALETTE.track[0];
-        context.fillRect(0, 0, width, height);
-
-        for (const [rut, shade] of [
-            [0.3, 'rgba(40, 32, 24, 0.3)'],
-            [0.7, 'rgba(40, 32, 24, 0.3)'],
-            [0.5, 'rgba(70, 92, 50, 0.3)'],
-        ] as const) {
-            const band = context.createLinearGradient((rut - 0.11) * width, 0, (rut + 0.11) * width, 0);
-
-            band.addColorStop(0, 'rgba(0, 0, 0, 0)');
-            band.addColorStop(0.5, shade);
-            band.addColorStop(1, 'rgba(0, 0, 0, 0)');
-            context.fillStyle = band;
-            context.fillRect(0, 0, width, height);
-        }
-
-        // Clumps of fine grit break up the ruts before the larger stones go on top.
-        for (let patch = 0; patch < 520; patch++) {
-            const x = next() * width;
-            const y = next() * height;
-
-            context.fillStyle = next() > 0.45 ? 'rgba(230,197,158,0.07)' : 'rgba(47,32,28,0.07)';
-            speckle(context, x, y, next() * 18 + 4, 0.28 + next() * 0.45, next() * Math.PI);
-            context.fillStyle = next() > 0.5 ? 'rgba(238,222,190,0.31)' : 'rgba(39,30,27,0.31)';
-            for (let grain = 0; grain < 27; grain++) {
-                context.fillRect(x + next() * 17 - 9, (y + next() * 22) % height, 1 + next(), 1);
-            }
-        }
-
-        for (let pebble = 0; pebble < 5800; pebble++) {
-            const [x, y, size, shade] = [next() * width, next() * height, 0.5 + next() * next() * 2.45, next()];
-
-            context.fillStyle =
-                shade > 0.55
-                    ? `rgba(236, 226, 208, ${0.09 + next() * 0.34})`
-                    : `rgba(48, 40, 32, ${0.1 + next() * 0.27})`;
-
-            speckle(context, x, y, size, 0.35 + next() * 0.6, next() * Math.PI);
-        }
-
-        // The edges are rubbed out unevenly, in a pattern that comes round with the tile.
-        context.globalCompositeOperation = 'destination-out';
-
-        for (let y = 0; y < height; y += 2) {
-            const turn = (y / height) * Math.PI * 2;
-
-            for (const side of [0, 1]) {
-                const reach =
-                    width *
-                    (0.13 +
-                        0.05 * Math.sin(turn * 3 + side * 2) +
-                        0.03 * Math.sin(turn * 11 + side) +
-                        0.015 * Math.sin(turn * 29));
-                const fade = context.createLinearGradient(
-                    side === 0 ? 0 : width,
-                    0,
-                    side === 0 ? reach : width - reach,
-                    0,
-                );
-
-                fade.addColorStop(0, 'rgba(0, 0, 0, 1)');
-                fade.addColorStop(0.35, 'rgba(0, 0, 0, 0.85)');
-                fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
-                context.fillStyle = fade;
-                context.fillRect(side === 0 ? 0 : width - reach, y, reach, 2);
-            }
-        }
-    }
-
-    return tiling(canvas, detail);
-}
-
 /** A wisp of grass. The roots start below ground so they stay planted on slopes. */
 function tuft() {
     const canvas = document.createElement('canvas');
@@ -1652,9 +1499,9 @@ function tuft() {
 
     if (context) {
         for (let blade = 0; blade < 95; blade++) {
-            const x = 36 + next() * 184;
-            const lean = (x - 128) * 0.3 + (next() - 0.5) * 58;
-            const tip = 6 + next() * 54 + Math.abs(x - 128) * 0.52;
+            const x = 74 + next() * 108;
+            const lean = (x - 128) * 1.05 + (next() - 0.5) * 60;
+            const tip = 6 + next() * 54 + Math.abs(x - 128) * 0.85;
 
             context.fillStyle = next() < 0.1 ? '#fff1be' : next() < 0.5 ? '#d2d2c8' : '#f5f5eb';
             context.beginPath();
@@ -1680,21 +1527,25 @@ function tuft() {
     const colors: number[] = [];
 
     for (let index = 0; index < normal.count; index++) {
-        const shade = geometry.getAttribute('uv').getY(index) ? 1.4 : 0.05;
+        const shade = geometry.getAttribute('uv').getY(index) ? 1.35 : 0.3;
 
         colors.push(shade, shade, shade);
         normal.setXYZ(index, 0, 1, 0);
     }
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
 
-    const material = new MeshLambertMaterial({ map: texture, alphaTest: 0.32, vertexColors: true });
+    const material = airy(
+        new MeshLambertMaterial({ map: texture, alphaTest: 0.32, vertexColors: true }),
+        SHADED,
+        GRASS,
+    );
 
     return { geometry, material };
 }
 
 /** A stone: a ball knocked out of round, smooth enough to look worn. */
 function stone() {
-    const geometry = new IcosahedronGeometry(1, 0);
+    const geometry = mergeVertices(new IcosahedronGeometry(1, 1).deleteAttribute('uv').deleteAttribute('normal'));
     const position = geometry.getAttribute('position');
 
     for (let index = 0; index < position.count; index++) {

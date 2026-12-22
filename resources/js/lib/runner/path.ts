@@ -79,18 +79,21 @@ export function beside(path: RunnerPath, distance: number, lateral: number, lift
 export interface PathSide {
     /** Metres to the nearest point of the path, on the ground. */
     gap: number;
-    /** Height of the path at that point. */
+    /** Height of the path there. Between two stretches of it at different heights, somewhere in between. */
     height: number;
+    /** Metres along the path to that point. */
+    distance: number;
 }
 
 /** Answers "how far is the path from here?" for the many points of the scenery. */
 export function pathFinder(path: RunnerPath): (x: number, z: number) => PathSide {
     const CELL = 36;
-    const cells = new Map<string, Vec3[]>();
-    const sparse = path.points.filter((_, index) => index % 6 === 0);
+    const [xs, ys, zs] = [0, 1, 2].map((axis) => Float64Array.from(path.points, (point) => point[axis]));
+    const cells = new Map<string, number[]>();
+    const sparse = path.points.map((_, index) => index).filter((index) => index % 6 === 0);
 
     // Each point can be seen from its cell and the eight around it. Index them once for the many ground samples.
-    for (const point of path.points) {
+    path.points.forEach((point, index) => {
         const [column, row] = [Math.floor(point[0] / CELL), Math.floor(point[2] / CELL)];
 
         for (let dx = -1; dx <= 1; dx++) {
@@ -99,32 +102,38 @@ export function pathFinder(path: RunnerPath): (x: number, z: number) => PathSide
                 const cell = cells.get(key);
 
                 if (cell) {
-                    cell.push(point);
+                    cell.push(index);
                 } else {
-                    cells.set(key, [point]);
+                    cells.set(key, [index]);
                 }
             }
         }
-    }
+    });
 
     return (x, z) => {
         // Far from the path an approximate answer is enough, so only one point in six is looked at.
         const nearby = cells.get(`${Math.floor(x / CELL)}:${Math.floor(z / CELL)}`) ?? sparse;
         let closest = Infinity;
-        let height = 0;
+        let distance = 0;
+        let [weights, heights] = [0, 0];
 
-        for (const point of nearby) {
-            const dx = point[0] - x;
-            const dz = point[2] - z;
+        for (const index of nearby) {
+            const dx = xs[index] - x;
+            const dz = zs[index] - z;
             const squared = dx * dx + dz * dz;
+            // The nearest points decide, but not alone: that would leave a cliff halfway between two stretches.
+            const weight = 1 / ((squared + 1) * (squared + 1));
+
+            weights += weight;
+            heights += weight * ys[index];
 
             if (squared < closest) {
                 closest = squared;
-                height = point[1];
+                distance = index;
             }
         }
 
-        return { gap: Math.sqrt(closest), height };
+        return { gap: Math.sqrt(closest), height: heights / weights, distance };
     };
 }
 

@@ -94,7 +94,7 @@ function Opening({ course }: { course: RunnerCourse | null }) {
         >
             <div className={`flex flex-col items-start ${immersive ? 'gap-3.5 sm:gap-5 lg:gap-6' : 'gap-7'}`}>
                 <p
-                    className={`eyebrow ${immersive ? 'bg-ink px-3 py-1.5 text-xs text-paper sm:text-[0.95rem]' : 'text-brand-bright'}`}
+                    className={`eyebrow ${immersive ? 'bg-ink px-3 py-1.5 text-xs tracking-[0.12em] text-paper sm:text-[0.95rem] sm:tracking-[0.16em]' : 'text-brand-bright'}`}
                 >
                     {site.edition}ᵉ édition · {formatEventDates(site.event_date, site.event_end_date)} ·{' '}
                     {site.event_place}
@@ -112,22 +112,7 @@ function Opening({ course }: { course: RunnerCourse | null }) {
                     La Perdrilaise revient à Pipriac : des courses pour tous, des enfants aux traileurs, et deux jours
                     de fête au profit de causes solidaires.
                 </p>
-                <div className="flex flex-wrap gap-3 sm:gap-4">
-                    <ButtonLink
-                        href={site.registration_url}
-                        className={immersive ? 'min-h-11 px-4 py-2 text-lg sm:min-h-12 sm:px-6 sm:py-3 sm:text-xl' : ''}
-                    >
-                        S’inscrire
-                        <ArrowRightIcon />
-                    </ButtonLink>
-                    <ButtonLink
-                        href="/programme/samedi"
-                        variant={immersive ? 'light' : 'outline'}
-                        className={immersive ? 'min-h-11 px-4 py-2 text-lg sm:min-h-12 sm:px-6 sm:py-3 sm:text-xl' : ''}
-                    >
-                        Voir le programme
-                    </ButtonLink>
-                </div>
+                <Actions variant={immersive ? 'light' : 'outline'} />
                 {immersive && (
                     <p className="eyebrow flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-paper">
                         <span className="inline-flex items-center gap-1.5">
@@ -167,9 +152,10 @@ function Races({ races }: { races: RaceSummary[] }) {
             <section className="bg-paper p-4 text-ink shadow-2xl sm:p-7 lg:max-w-xl">
                 <h2 className="band bg-ink text-3xl text-paper sm:text-5xl">Les courses</h2>
                 <p className="mt-3 text-base sm:mt-5 sm:text-lg">{intro}</p>
-                <ul className="mt-3 grid grid-cols-2 gap-2 sm:mt-5 sm:grid-cols-3">
+                {/* Tiles stretch to fill the last row, however many races there are. */}
+                <ul className="mt-3 flex flex-wrap gap-2 sm:mt-5">
                     {races.map((race) => (
-                        <li key={race.slug}>
+                        <li key={race.slug} className="grow basis-[40%] sm:basis-[30%]">
                             <RaceTile race={race} />
                         </li>
                     ))}
@@ -272,25 +258,40 @@ function Registration() {
         <section
             className={
                 immersive
-                    ? 'flex flex-col items-start gap-6 border border-ink-line bg-ink/90 p-6 shadow-2xl backdrop-blur-sm sm:p-8 lg:max-w-lg'
+                    ? 'flex flex-col items-start gap-4 border border-ink-line bg-ink/90 p-4 shadow-2xl backdrop-blur-sm sm:gap-6 sm:p-8 lg:max-w-lg'
                     : 'mx-auto flex max-w-7xl flex-col items-start gap-7 px-5 pt-16 lg:px-8'
             }
         >
-            <p className="eyebrow text-brand-bright">
+            <p
+                className={`eyebrow text-brand-bright ${immersive ? 'text-xs tracking-[0.12em] sm:text-[0.95rem] sm:tracking-[0.16em]' : ''}`}
+            >
                 {site.edition}ᵉ édition · {formatEventDates(site.event_date, site.event_end_date)} · {site.event_place}
             </p>
-            <h2 className="band bg-paper text-4xl text-ink sm:text-5xl">Inscription</h2>
+            <h2 className={`band bg-paper text-ink sm:text-5xl ${immersive ? 'text-3xl' : 'text-4xl'}`}>Inscription</h2>
             <Countdown date={site.event_date} compact={immersive} />
-            <div className="flex flex-wrap gap-3 sm:gap-4">
-                <ButtonLink href={site.registration_url} className="px-5 sm:px-6">
-                    S’inscrire
-                    <ArrowRightIcon />
-                </ButtonLink>
-                <ButtonLink href="/programme/samedi" variant="outline" className="px-5 sm:px-6">
-                    Voir le programme
-                </ButtonLink>
-            </div>
+            <Actions variant="outline" />
         </section>
+    );
+}
+
+/** The two ways on from the page. Over the run they hold on one line of a phone, so the scene keeps its room. */
+function Actions({ variant }: { variant: 'light' | 'outline' }) {
+    const { site } = usePage<SharedProps>().props;
+    const immersive = useImmersive();
+
+    return (
+        <div className={`flex flex-wrap sm:gap-4 ${immersive ? 'gap-2' : 'gap-3'}`}>
+            <ButtonLink href={site.registration_url} compact={immersive}>
+                S’inscrire
+                <ArrowRightIcon />
+            </ButtonLink>
+            <ButtonLink href="/programme/samedi" variant={variant} compact={immersive}>
+                <span>
+                    <span className={immersive ? 'hidden sm:inline' : ''}>Voir le </span>
+                    programme
+                </span>
+            </ButtonLink>
+        </div>
     );
 }
 
