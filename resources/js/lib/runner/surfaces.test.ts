@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vite-plus/test';
 
 import { LAMPS, airy, put } from './air';
 import { SHADED } from './shade';
-import { CLOTH, FIR, GRASS, HALO, RIDGE, SHAFT, SOIL, gravel } from './surfaces';
+import { CLOTH, FIR, GRASS, HALO, INFLATED, PRINT, RIDGE, SHAFT, SOIL, gravel } from './surfaces';
 
 // Shaders are patched by the name of three's own chunks: a new version of three may move them.
 describe('surfaces', () => {
@@ -12,7 +12,8 @@ describe('surfaces', () => {
         ['soil', new MeshLambertMaterial(), [SHADED, SOIL]],
         ['gravel', new MeshLambertMaterial(), [SHADED, gravel(new Texture())]],
         ['grass', new MeshLambertMaterial(), [SHADED, GRASS]],
-        ['cloth', new MeshLambertMaterial(), [CLOTH]],
+        ['cloth', new MeshLambertMaterial(), [PRINT, CLOTH]],
+        ['inflated cloth', new MeshLambertMaterial(), [PRINT, INFLATED]],
         ['fir', new MeshBasicMaterial(), [FIR]],
         ['ridge', new MeshBasicMaterial(), [RIDGE]],
         ['halo', new MeshBasicMaterial(), [HALO]],

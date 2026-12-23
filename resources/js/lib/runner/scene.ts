@@ -153,7 +153,7 @@ export async function createRunnerScene({
 
     props.forEach((kind, stage) => {
         if (kind) {
-            const prop = buildProp(kind, path, stops[stage], flags, emblems);
+            const prop = buildProp(kind, path, stops[stage], flags, emblems, logo);
 
             scene.add(prop.group);
             const [x, , z] = pointAt(path, stops[stage] + 16);
@@ -326,7 +326,7 @@ export async function createRunnerScene({
 
             for (const { cloth } of lamps) {
                 if (cloth) {
-                    cloth.emissiveIntensity = 0.16 * lit;
+                    cloth.emissiveIntensity = 0.55 * lit;
                 }
             }
         }
