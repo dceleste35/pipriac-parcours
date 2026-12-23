@@ -12,7 +12,6 @@ import {
     BufferGeometry,
     CanvasTexture,
     Color,
-    ConeGeometry,
     CylinderGeometry,
     Group,
     IcosahedronGeometry,
@@ -24,17 +23,19 @@ import {
     Object3D,
     PlaneGeometry,
     SRGBColorSpace,
+    TorusGeometry,
 } from 'three';
 import type { ColorRepresentation, Material, Texture } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { readableOn } from '../colors';
 import { airy } from './air';
+import type { Patch } from './air';
 import { beside, forwardAt, pathFinder, pointAt } from './path';
 import type { PathSide, RunnerPath, Vec3 } from './path';
 import { SHADED } from './shade';
 import type { Spot, Standing } from './shade';
-import { CLOTH, FIR, GRASS, HALO, RIDGE, SHAFT, SOIL, gravel } from './surfaces';
+import { CLOTH, FIR, GRASS, HALO, INFLATED, PRINT, RIDGE, SHAFT, SOIL, gravel } from './surfaces';
 import { firPicture, gritTexture, haloPicture, sequence, soilTexture } from './textures';
 import { ease } from './timeline';
 
@@ -562,9 +563,9 @@ export function buildRidges(ground: Ground) {
 }
 
 /** Halos around things that shine, brighter than the scene's lighting alone would make them, drawn in one go. */
-function glows(spots: Vec3[], size: number) {
+function glows(spots: Vec3[], size: number | ((index: number) => number)) {
     const halos = new InstancedMesh(
-        new PlaneGeometry(size, size),
+        new PlaneGeometry(1, 1),
         airy(
             new MeshBasicMaterial({
                 map: haloPicture(),
@@ -578,7 +579,11 @@ function glows(spots: Vec3[], size: number) {
         spots.length,
     );
 
-    spots.forEach((spot, index) => halos.setMatrixAt(index, new Matrix4().makeTranslation(...spot)));
+    spots.forEach((spot, index) => {
+        const scale = typeof size === 'number' ? size : size(index);
+
+        halos.setMatrixAt(index, new Matrix4().makeScale(scale, scale, scale).setPosition(...spot));
+    });
 
     return halos;
 }
@@ -635,49 +640,55 @@ export interface Arch {
 
 /** An arch, in metres: the radius of its curve and of its tube, and how high its legs go before they bend. */
 export const ARCH = { radius: 3.7, tube: 0.55, leg: 1.7 };
+const ARCH_LENGTH = 2 * ARCH.leg + Math.PI * ARCH.radius;
+/** How wide its crown is, white for the logo, and how high its feet go without a seam, in metres along the arch. */
+const PANEL = { crown: 1.3, foot: 1.6 };
+/**
+ * The event's name up a side of an arch: how far from the foot it runs, in metres, and the shares of it that fall
+ * between two letters, where the seams go.
+ */
+const NAME = { from: 1.85, to: 6.62, gaps: [0.181, 0.437, 0.718] };
 
 /**
- * An inflatable arch across the path at `distance`, as at a real start line: guyed and weighted, a timing mat
- * under it and barriers leading up to it.
+ * An inflatable arch across the path at `distance`, as at a real start line: guyed and weighted, with barriers
+ * leading up to it.
  */
 export function buildArch(path: RunnerPath, distance: number, lit: boolean, skin: CanvasTexture): Arch {
     const { radius, tube, leg } = ARCH;
-    const spine: Vector3[] = [new Vector3(radius, 0, 0), new Vector3(radius, leg * 0.5, 0)];
-
-    for (let step = 0; step <= 14; step++) {
-        const turn = (step / 14) * Math.PI;
-
-        spine.push(new Vector3(Math.cos(turn) * radius, leg + Math.sin(turn) * radius, 0));
-    }
-
-    spine.push(new Vector3(-radius, leg * 0.5, 0), new Vector3(-radius, 0, 0));
-
-    const body = new Mesh(
-        new TubeGeometry(new CatmullRomCurve3(spine, false, 'catmullrom', 0.5), 72, tube, 16),
-        airy(new MeshLambertMaterial({ map: skin, emissiveMap: skin, emissive: '#ffebe0', emissiveIntensity: 0.38 })),
-    );
-    const fittings: BufferGeometry[] = [
-        part(new BoxGeometry(radius * 2 - 0.4, 0.03, 1.1), '#1b1b1f', new Matrix4().makeTranslation(0, 0.02, 0), false),
-    ];
+    const printed = [archTube()];
+    const fittings: BufferGeometry[] = [];
 
     for (const side of [-1, 1]) {
-        // A weight at each foot, and two guy ropes from the shoulder down to their pegs.
+        // Each foot stands on a plate, held down by bags of sand.
         fittings.push(
             part(
-                new CylinderGeometry(0.85, 0.95, 0.3, 14),
-                '#26262b',
-                new Matrix4().makeTranslation(side * radius, 0.15, 0),
+                new CylinderGeometry(0.6, 0.72, 0.14, 16),
+                '#1d1e22',
+                new Matrix4().makeTranslation(side * radius, 0.07, 0),
                 false,
             ),
         );
+
+        for (const turn of [-0.7, 0.4, 1.4]) {
+            fittings.push(
+                part(
+                    ball(0.27).scale(1.3, 0.62, 0.85),
+                    '#3d4048',
+                    new Matrix4()
+                        .makeTranslation(side * (radius + Math.sin(turn) * 0.78), 0.12, -Math.cos(turn) * 0.78)
+                        .multiply(new Matrix4().makeRotationY(side * -turn)),
+                    false,
+                ),
+            );
+        }
 
         for (const end of [-1, 1]) {
             fittings.push(
                 strut(
                     [side * (radius + 0.2), leg + radius * 0.55, 0],
                     [side * (radius + 2.4), 0, end * 3],
-                    0.018,
-                    '#d8d2c4',
+                    0.014,
+                    '#a39d8f',
                 ),
                 part(
                     new CylinderGeometry(0.03, 0.02, 0.35, 5),
@@ -689,19 +700,25 @@ export function buildArch(path: RunnerPath, distance: number, lit: boolean, skin
         }
 
         for (let panel = 0; panel < 3; panel++) {
-            fittings.push(
-                barrier(
-                    new Matrix4()
-                        .makeTranslation(side * (radius - 0.55), 0, -2.3 - panel * 2.55)
-                        .multiply(new Matrix4().makeRotationY(Math.PI / 2)),
-                ),
+            const { frame, banners } = barrier(
+                panel !== 1,
+                new Matrix4()
+                    .makeTranslation(side * (radius - 0.55), 0, -2.3 - panel * 2.55)
+                    .multiply(new Matrix4().makeRotationY(Math.PI / 2)),
             );
+
+            fittings.push(frame);
+            printed.push(...banners);
         }
     }
 
     const group = new Group();
 
-    group.add(body, new Mesh(mergeGeometries(fittings), roundedMaterial()));
+    group.add(
+        // The banners carry the name printed on the arch: one picture, and one call to draw them both.
+        new Mesh(mergeGeometries(printed), printedMaterial(skin, 0.3, INFLATED)),
+        new Mesh(mergeGeometries(fittings), roundedMaterial()),
+    );
 
     let bulbs: MeshBasicMaterial | null = null;
 
@@ -751,6 +768,76 @@ export function buildArch(path: RunnerPath, distance: number, lit: boolean, skin
     return { group, outlines, contacts, bulbs, lamp };
 }
 
+/** Where the name starts on each side of an arch, in metres from its left foot: it reads upwards, then downwards. */
+const NAMED_FROM = [NAME.from, ARCH_LENGTH - NAME.to];
+
+/** Where the seams of an arch run, in metres from its left foot. */
+function archSeams() {
+    const crown = (ARCH_LENGTH - PANEL.crown) / 2;
+    const [up, down] = NAMED_FROM.map((from) => NAME.gaps.map((gap) => from + (NAME.to - NAME.from) * gap));
+
+    return [0, PANEL.foot, ...up, crown, ARCH_LENGTH - crown, ...down, ARCH_LENGTH - PANEL.foot, ARCH_LENGTH];
+}
+
+/** How much of the way around its tube an arch is printed: the back is never seen, and takes the edge of the print. */
+const PRINTED = 0.6;
+
+/** The tube of an arch, panel by panel: the air swells each one between the seams that hold it in. */
+function archTube() {
+    const { radius, tube, leg } = ARCH;
+    const sides = 14;
+    const seams = archSeams();
+    const rings: [number, number][] = [];
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const colors: number[] = [];
+    const faces: number[] = [];
+
+    for (let seam = 0; seam < seams.length - 1; seam++) {
+        for (const share of [0, 0.06, 0.2, 0.5, 0.8, 0.94]) {
+            rings.push([seams[seam] + (seams[seam + 1] - seams[seam]) * share, (1 - Math.sin(share * Math.PI)) ** 4]);
+        }
+    }
+
+    rings.push([ARCH_LENGTH, 1]);
+    rings.forEach(([along, tight], ring) => {
+        const turn = Math.min(Math.max((along - leg) / radius, 0), Math.PI);
+        const [outX, outY] = [Math.cos(turn), Math.sin(turn)];
+        const height = turn > 0 && turn < Math.PI ? leg : Math.min(along, ARCH_LENGTH - along);
+        const swell = tube * (1 - 0.1 * tight);
+
+        for (let side = 0; side <= sides; side++) {
+            // From the back, over the inside, to the front where the runner comes from, and round the outside.
+            const angle = (side / sides) * Math.PI * 2 - Math.PI;
+            const reach = radius + Math.sin(angle) * swell;
+            const lit = 0.34 + 0.72 * Math.max(Math.cos(angle), 0) ** 0.8;
+            // Darker at the seams, and down to the grass.
+            const tone = lit * (1 - 0.4 * tight) * (0.55 + 0.45 * ease(Math.min(along, ARCH_LENGTH - along) / 1.1));
+
+            positions.push(outX * reach, height + outY * reach, -Math.cos(angle) * swell);
+            uvs.push(along / ARCH_LENGTH, 0.5 + angle / (Math.PI * 2 * PRINTED));
+            colors.push(tone, tone, tone);
+
+            if (ring > 0 && side > 0) {
+                const corner = ring * (sides + 1) + side;
+                const before = corner - sides - 1;
+
+                faces.push(before - 1, corner - 1, before, corner - 1, corner, before);
+            }
+        }
+    });
+
+    const geometry = new BufferGeometry();
+
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    geometry.setIndex(faces);
+    geometry.computeVertexNormals();
+
+    return geometry;
+}
+
 /** The outline of an arch seen from the front: up its outer side and back down its inner one. */
 function archOutline(radius: number, tube: number, leg: number): Vec3[] {
     const side = (reach: number) => [
@@ -793,6 +880,7 @@ export function buildProp(
     stop: number,
     flags: RaceFlag[],
     emblems: (HTMLImageElement | null)[],
+    logo: HTMLImageElement | null,
 ) {
     const group = new Group();
     const clearings: Vec3[] = [];
@@ -804,23 +892,35 @@ export function buildProp(
     if (kind === 'flags') {
         const flown = flags.length > 0 ? flags : [{ name: '', color: PALETTE.brand, logo: null }];
 
-        flown.slice(0, 10).forEach((flag, index) => {
-            const feather = featherFlag(flag, emblems[index] ?? null, material);
+        const shown = flown.slice(0, 10);
+        const feather = new Object3D();
+        const poles = new InstancedMesh(featherPole(), material, shown.length);
+        const sails = new InstancedMesh(
+            featherSail(),
+            printedMaterial(flagPrints(shown, emblems), 0.24, CLOTH),
+            shown.length,
+        );
 
-            place(feather, path, stop + 8 + index * 2.7, index % 2 === 0 ? 2.9 : -2.9);
+        shown.forEach((_, index) => {
+            const distance = stop + 8 + index * 2.7;
+
+            place(feather, path, distance, index % 2 === 0 ? 2.9 : -2.9);
             // Each is planted a little differently, as by hand.
             feather.rotation.y += (noise(index, 5) - 0.5) * 0.5;
             feather.rotation.z = (noise(index, 6) - 0.5) * 0.06;
             feather.updateMatrixWorld();
-            group.add(feather);
+            poles.setMatrixAt(index, feather.matrix);
+            sails.setMatrixAt(index, feather.matrix);
             standing.outlines.push(
-                outline(feather, stop + 8 + index * 2.7, [
-                    ...SAIL.map(([height, from]): Vec3 => [from, height, 0]),
-                    ...SAIL.map(([height, , to]): Vec3 => [to, height, 0]).reverse(),
+                outline(feather, distance, [
+                    ...FEATHER_ROWS.map((height): Vec3 => [spread(height)[0], height, 0]),
+                    [FEATHER.width, FEATHER.bend + 1, 0],
+                    [FEATHER.width, FEATHER.foot + FEATHER.slant, 0],
                 ]),
             );
-            standing.contacts.push({ x: feather.position.x, z: feather.position.z, radius: 0.5, strength: 0.7 });
+            standing.contacts.push({ x: feather.position.x, z: feather.position.z, radius: 0.7, strength: 0.8 });
         });
+        group.add(poles, sails);
     }
 
     if (kind === 'lanterns') {
@@ -858,17 +958,17 @@ export function buildProp(
     }
 
     if (kind === 'refreshments') {
-        const { stand: table, canopy } = refreshmentStand(material);
+        const { stand: table, canopy } = refreshmentStand(material, logo);
 
         stand(table, path, stop, 14, 4.3, 4.4);
 
-        // A lamp hung under the canopy: the stand is reached at dusk.
-        const halo = glows([[0, 2.0, -0.4]], 2.6);
+        // A lamp hung under the canopy, and a string of bulbs along its edge: the stand is reached at dusk.
+        const halo = glows([[0, 2.0, 0.2], ...standBulbs()], (index) => (index === 0 ? 2.6 : 0.6));
 
         table.add(halo);
         table.updateMatrixWorld();
         lamps.push({
-            position: table.localToWorld(new Vector3(0.2, 1.95, -0.2)),
+            position: table.localToWorld(new Vector3(0.1, 1.95, -0.3)),
             power: 9,
             range: 13,
             distance: stop + 14,
@@ -876,6 +976,11 @@ export function buildProp(
         });
         lights.push(halo.material);
         standing.contacts.push({ x: table.position.x, z: table.position.z, radius: 3, strength: 0.5 });
+
+        // Its light falls on the grass in front of it, and on the side of the path where it stands open.
+        const { x, z } = table.localToWorld(new Vector3(0.9, 0, -2.4));
+
+        standing.lamps.push({ x, z, radius: 4.8, strength: 0.48 });
         clearings.push([table.position.x, table.position.y, table.position.z]);
         group.add(table);
     }
@@ -975,74 +1080,65 @@ function firCrown(close: boolean) {
     return geometry;
 }
 
-/** A feather flag's cloth, row by row from its foot up: the height, then where it leaves the pole and where it ends. */
-const SAIL: [number, number, number][] = [
-    [0.95, 0.02, 0.78],
-    [1.45, 0.02, 0.82],
-    [1.95, 0.02, 0.85],
-    [2.4, 0.02, 0.88],
-    [2.8, 0.03, 0.9],
-    [3.15, 0.055, 0.9],
-    [3.45, 0.095, 0.885],
-    [3.7, 0.16, 0.85],
-    [3.88, 0.24, 0.8],
-    [4.0, 0.33, 0.73],
-    [4.07, 0.43, 0.64],
+/**
+ * A feather flag, in metres: where its cloth starts, where its pole starts to bend and where it ends, how far over
+ * it bends, how wide the cloth is, and how much higher its hem is on the free side.
+ */
+const FEATHER = { foot: 0.75, bend: 2.5, top: 4.4, over: 0.8, width: 0.96, slant: 0.28 };
+/** The heights its cloth is modelled at: closer together where the pole bends. */
+const FEATHER_ROWS = [
+    ...Array.from({ length: 5 }, (_, row) => FEATHER.foot + ((FEATHER.bend - FEATHER.foot) * row) / 5),
+    ...Array.from(
+        { length: 9 },
+        (_, row) => FEATHER.bend + (FEATHER.top - FEATHER.bend) * Math.sin((row / 8) * (Math.PI / 2)),
+    ),
 ];
 
-/** A feather flag in a race's colour, its name down the cloth, on a pole that bends under it. */
-function featherFlag(flag: RaceFlag, emblem: HTMLImageElement | null, material: Material) {
-    const pole = new CatmullRomCurve3([
-        new Vector3(0, 0, 0),
-        new Vector3(0, 2.4, 0),
-        new Vector3(0.1, 3.5, 0),
-        new Vector3(0.36, 4.05, 0),
-        new Vector3(0.62, 4.12, 0),
-    ]);
-    const sail = new PlaneGeometry(1, 1, 6, SAIL.length - 1);
-    const [position, uv] = [sail.getAttribute('position'), sail.getAttribute('uv')];
+/** Where the cloth of a feather flag starts and ends across at a height: from the bent pole to its free side. */
+function spread(height: number) {
+    const rise = Math.min(Math.max((height - FEATHER.bend) / (FEATHER.top - FEATHER.bend), 0), 1);
 
-    for (let index = 0; index < position.count; index++) {
-        const [height, from, to] = SAIL[Math.round(uv.getY(index) * (SAIL.length - 1))];
-        const across = from + (to - from) * uv.getX(index);
+    return [
+        FEATHER.over * (1 - Math.sqrt(1 - rise * rise)),
+        FEATHER.width - (FEATHER.width - FEATHER.over - 0.03) * rise ** 3,
+    ];
+}
 
-        position.setXYZ(index, across, height, 0);
-        // Mirrored, so the name reads the right way round from where the runners come.
-        uv.setXY(index, 1 - across / 0.95, (height - 0.95) / 3.2);
-    }
-
-    const group = new Group();
-    const print = flagCloth(flag, emblem);
-
-    group.add(
-        new Mesh(
-            mergeGeometries([
-                part(new TubeGeometry(pole, 14, 0.022, 6), '#c9c9cc', undefined, false),
-                part(
-                    new CylinderGeometry(0.2, 0.24, 0.05, 12),
-                    '#26262b',
-                    new Matrix4().makeTranslation(0, 0.025, 0),
-                    false,
-                ),
-            ]),
-            material,
-        ),
-        new Mesh(
-            sail,
-            airy(
-                new MeshLambertMaterial({
-                    map: print,
-                    emissiveMap: print,
-                    emissive: '#ffffff',
-                    emissiveIntensity: 0.22,
-                    side: DoubleSide,
-                }),
-                CLOTH,
-            ),
-        ),
+/** The pole of a feather flag, bare up to the cloth and sleeved in it from there, stuck in a ring of water. */
+function featherPole() {
+    const sleeve = new CatmullRomCurve3(
+        FEATHER_ROWS.filter((_, row) => row % 2 === 0).map((height) => new Vector3(spread(height)[0], height, 0)),
     );
 
-    return group;
+    return mergeGeometries([
+        strut([0, 0, 0], [0, FEATHER.foot, 0], 0.02, '#c9c9cc'),
+        part(new TubeGeometry(sleeve, 12, 0.021, 5), '#26272c', undefined, false),
+        part(
+            new TorusGeometry(0.2, 0.07, 5, 10).rotateX(Math.PI / 2),
+            '#26272c',
+            new Matrix4().makeTranslation(0, 0.05, 0),
+            false,
+        ),
+    ]);
+}
+
+/** The cloth of a feather flag. How far each point is from the pole stands in for its depth: `CLOTH` blows it about. */
+function featherSail() {
+    const last = FEATHER_ROWS.length - 1;
+
+    return sheet(7, last, (across, up) => {
+        const row = Math.round(up * last);
+        const [from, to] = spread(FEATHER_ROWS[row]);
+        // From the runner's side the pole is on the right: the name reads the right way round.
+        const out = (to - from) * (1 - across);
+        const height = FEATHER_ROWS[row] + FEATHER.slant * (out / FEATHER.width) * Math.max(0, 1 - row / 4);
+
+        return {
+            place: [from + out, height, out],
+            print: [1 - (from + out) / FEATHER.width, (height - FEATHER.foot) / (FEATHER.top - FEATHER.foot)],
+            tone: 1,
+        };
+    });
 }
 
 /** A storm lantern hanging from a crook on a wooden stake. */
@@ -1071,208 +1167,293 @@ function lanternFrame() {
     return mergeGeometries(parts).translate(-0.3, 0, 0);
 }
 
-/** A canopy over a trestle table of cups, water and oranges, with its sign: a refreshment point. */
-function refreshmentStand(material: Material) {
-    const [half, eave, peak] = [1.7, 2.25, 3.25];
-    const canvas: BufferGeometry[] = [
-        part(
-            new ConeGeometry(half * 1.5, peak - eave, 4, 1, true),
-            PALETTE.canvas,
-            new Matrix4().makeTranslation(0, (peak + eave) / 2, 0).multiply(new Matrix4().makeRotationY(Math.PI / 4)),
-            false,
-        ),
-    ];
-    const parts: BufferGeometry[] = [
-        // The table, its cloth down to the grass on the side the runners pass.
-        part(new BoxGeometry(0.85, 0.05, 2.7), '#e9e4d8', new Matrix4().makeTranslation(0.95, 0.82, 0), false),
-        part(new BoxGeometry(0.02, 0.8, 2.7), PALETTE.brand, new Matrix4().makeTranslation(1.37, 0.42, 0), false),
-        // Water: two urns with their taps, and packs of bottles under the table.
-        part(
-            new CylinderGeometry(0.17, 0.17, 0.42, 14),
-            '#3f78c9',
-            new Matrix4().makeTranslation(0.8, 1.06, -1.0),
-            false,
-        ),
-        part(
-            new CylinderGeometry(0.17, 0.17, 0.42, 14),
-            '#3f78c9',
-            new Matrix4().makeTranslation(0.8, 1.06, -0.55),
-            false,
-        ),
-        part(
-            new CylinderGeometry(0.18, 0.18, 0.04, 14),
-            '#e9e4d8',
-            new Matrix4().makeTranslation(0.8, 1.29, -1.0),
-            false,
-        ),
-        part(
-            new CylinderGeometry(0.18, 0.18, 0.04, 14),
-            '#e9e4d8',
-            new Matrix4().makeTranslation(0.8, 1.29, -0.55),
-            false,
-        ),
-        part(new BoxGeometry(0.5, 0.3, 0.75), '#9fc3e6', new Matrix4().makeTranslation(0.75, 0.15, 0.6), false),
-        part(new BoxGeometry(0.5, 0.3, 0.75), '#9fc3e6', new Matrix4().makeTranslation(0.75, 0.15, -0.3), false),
-        // A crate of oranges and a bin for the cups.
-        part(new BoxGeometry(0.5, 0.12, 0.42), '#8a6a44', new Matrix4().makeTranslation(0.9, 0.91, 1.0), false),
-        part(
-            new CylinderGeometry(0.26, 0.21, 0.62, 12, 1, true),
-            '#2f3338',
-            new Matrix4().makeTranslation(1.2, 0.31, -2.2),
-            false,
-        ),
-    ];
+/** A refreshment point, in metres: half its width, how high its canopy starts and ends, and the drop of its valance. */
+const STAND = { half: 1.65, eave: 2.3, peak: 3.4, drop: 0.36 };
+const SCALLOPS = 7;
+/** Its four sides, by the way they face: the runners' side first, then the path's. */
+const STAND_SIDES = [
+    [0, -1],
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+];
+/** Where things are printed on its cloth, in shares of the picture: left, bottom, width, height. */
+const STAND_PRINT = {
+    sign: [0, 0.625, 1, 0.375],
+    counter: [0, 0, 0.6, 0.61],
+    canvas: [0.68, 0.3, 0, 0],
+    red: [0.9, 0.3, 0, 0],
+};
 
-    for (const [x, z] of [
-        [-half, -half],
-        [half, -half],
-        [-half, half],
-        [half, half],
-    ]) {
-        parts.push(
-            strut([x, 0, z], [x, eave, z], 0.028, '#d9d9dc'),
-            strut([x, eave, z], [0, peak - 0.05, 0], 0.016, '#d9d9dc'),
+/** A canopy lit from inside over a counter of water, cups and fruit, with its sign: a refreshment point. */
+function refreshmentStand(material: Material, logo: HTMLImageElement | null) {
+    const { half, eave, peak, drop } = STAND;
+    const cloth: BufferGeometry[] = [];
+    const parts: BufferGeometry[] = [];
+
+    STAND_SIDES.forEach(([outX, outZ], index) => {
+        // `along` runs from left to right for who looks at this side from outside.
+        const at = (along: number, out: number, height: number): Vec3 => [
+            outX * out + outZ * along,
+            height,
+            outZ * out - outX * along,
+        ];
+        const signed = index < 2;
+
+        cloth.push(
+            // Stretched over the rafters, the canvas sags in between. It glows with the lamp, less and less up to the peak.
+            sheet(6, 5, (across, up) => {
+                const [reach, side] = [(half + 0.06) * (1 - up), across * 2 - 1];
+                const sag = 0.2 * Math.sin(up * Math.PI) * (1 - side * side);
+
+                return {
+                    place: at(side * reach, reach, eave + (peak - eave) * up - sag),
+                    print: printAt(STAND_PRINT.canvas, 0, 0),
+                    tone: (1.2 - 0.75 * up) * (index % 2 ? 0.8 : 1) * (0.88 + 0.12 * Math.cos(across * Math.PI * 6)),
+                };
+            }),
+            // Scallops along the hem of the valance.
+            sheet(SCALLOPS * 4, 1, (across, up) => {
+                const hem = drop + 0.09 * Math.abs(Math.sin(across * Math.PI * SCALLOPS));
+                const height = up ? 0.02 : -hem;
+
+                return {
+                    place: at((across * 2 - 1) * (half + 0.06), half + 0.06 + (up ? 0 : 0.03), eave + height),
+                    print: signed
+                        ? printAt(STAND_PRINT.sign, across, (height + drop + 0.09) / (drop + 0.11))
+                        : printAt(STAND_PRINT.red, 0, 0),
+                    tone: signed ? 1.35 : 0.7,
+                };
+            }),
         );
-    }
 
-    for (const [from, to] of [
-        [
-            [-half, -half],
-            [half, -half],
-        ],
-        [
-            [half, -half],
-            [half, half],
-        ],
-        [
-            [half, half],
-            [-half, half],
-        ],
-        [
-            [-half, half],
-            [-half, -half],
-        ],
-    ]) {
-        parts.push(strut([from[0], eave, from[1]], [to[0], eave, to[1]], 0.02, '#d9d9dc'));
-        canvas.push(
-            // The valance that hangs from the eave on each side.
+        parts.push(
+            strut(at(-half, half, 0.06), at(-half, half, eave), 0.03, '#d9d9dc'),
+            strut(at(-half, half, eave - 0.06), [0, peak - 0.08, 0], 0.016, '#d9d9dc'),
+            strut(at(-half, half, eave - 0.02), at(half, half, eave - 0.02), 0.02, '#d9d9dc'),
+            // A bag of sand on each foot.
             part(
-                new BoxGeometry(Math.abs(to[0] - from[0]) + Math.abs(to[1] - from[1]) + 0.04, 0.34, 0.02),
-                PALETTE.canvas,
-                new Matrix4()
-                    .makeTranslation((from[0] + to[0]) / 2, eave - 0.14, (from[1] + to[1]) / 2)
-                    .multiply(new Matrix4().makeRotationY(from[0] === to[0] ? Math.PI / 2 : 0)),
+                ball(0.13).scale(1.3, 0.6, 1),
+                '#54575f',
+                new Matrix4().makeTranslation(...at(-half, half, 0.05)),
                 false,
             ),
         );
-    }
+    });
 
-    for (const [x, z] of [
-        [0.6, -1.25],
-        [1.3, -1.25],
-        [0.6, 1.25],
-        [1.3, 1.25],
-    ]) {
-        parts.push(strut([x, 0, z], [x, 0.8, z], 0.02, '#8d9299'));
-    }
+    // The wall at the back, seen through the stand, and one away from the path.
+    cloth.push(
+        sheet(4, 3, (across, up) => ({
+            place: [half * (1 - across * 2), 0.06 + up * (eave - 0.06), half - 0.02],
+            print: printAt(STAND_PRINT.canvas, 0, 0),
+            // Brightest around the lamp.
+            tone: 0.95 - 0.6 * Math.min(1, Math.hypot((across - 0.5) * 1.3, up - 0.85)),
+        })),
+        sheet(3, 2, (across, up) => ({
+            place: [-half + 0.02, 0.06 + up * (eave - 0.06), half * (across * 2 - 1) * -1],
+            print: printAt(STAND_PRINT.red, 0, 0),
+            tone: 0.1 + 0.3 * up * (1 - 0.5 * across),
+        })),
+        // The cloth of the counter, in folds down to the grass.
+        ...counterCloth(),
+    );
 
-    for (let cup = 0; cup < 21; cup++) {
-        parts.push(
-            part(
-                new CylinderGeometry(0.038, 0.028, 0.095, 8),
-                '#f4f1ea',
-                new Matrix4().makeTranslation(0.72 + (cup % 3) * 0.2, 0.895, -0.2 + Math.floor(cup / 3) * 0.13),
-                false,
-            ),
-        );
-    }
-
-    for (let orange = 0; orange < 9; orange++) {
-        parts.push(
-            part(
-                new IcosahedronGeometry(0.055, 0),
-                '#e8862a',
-                new Matrix4().makeTranslation(0.76 + (orange % 3) * 0.14, 0.99, 0.87 + Math.floor(orange / 3) * 0.13),
-                false,
-            ),
-        );
-    }
+    parts.push(...provisions());
 
     const group = new Group();
-    // The back wall, away from the path, and the sign over the side the runners come from.
-    const wall = new Mesh(
-        new PlaneGeometry(half * 2, eave - 0.3),
-        airy(new MeshLambertMaterial({ color: '#7a1512', side: DoubleSide })),
-    );
-    const sign = new Mesh(
-        new PlaneGeometry(half * 2, 0.5),
-        airy(
-            new MeshLambertMaterial({
-                map: lettering('Ravitaillement', PALETTE.brand, PALETTE.paper),
-                side: DoubleSide,
-                emissive: '#ffffff',
-                emissiveIntensity: 0.45,
-            }),
-        ),
-    );
+    const canopy = printedMaterial(standPrint(logo), 0);
 
-    const roof = mergeGeometries(canvas);
-    const [heights, tones] = [roof.getAttribute('position'), roof.getAttribute('color')];
-
-    for (let index = 0; index < heights.count; index++) {
-        const shade = 1 - 0.6 * ease((heights.getY(index) - eave) / (peak - eave));
-
-        tones.setXYZ(index, tones.getX(index) * shade, tones.getY(index) * shade, tones.getZ(index) * shade);
-    }
-
-    const canopy = airy(
-        new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, emissive: PALETTE.bulb, emissiveIntensity: 0 }),
-    );
-
-    sign.material.emissiveMap = sign.material.map;
-    wall.position.set(-half, (eave - 0.3) / 2 + 0.3, 0);
-    wall.rotation.y = Math.PI / 2;
-    sign.position.set(0, eave - 0.16, -half - 0.03);
-    sign.rotation.y = Math.PI;
-    group.add(new Mesh(mergeGeometries(parts), material), new Mesh(roof, canopy), wall, sign);
+    canopy.side = DoubleSide;
+    canopy.emissive.set(PALETTE.bulb);
+    group.add(new Mesh(mergeGeometries(parts), material), new Mesh(mergeGeometries(cloth), canopy));
 
     return { stand: group, canopy };
 }
 
-/** A crowd barrier, two and a half metres of it, with a banner in the event's red across its bars. */
-function barrier(matrix: Matrix4) {
-    const [length, height, metal] = [2.4, 1.05, '#9aa0a8'];
-    const parts = [
-        strut([-length / 2, 0.12, 0], [-length / 2, height, 0], 0.02, metal),
-        strut([length / 2, 0.12, 0], [length / 2, height, 0], 0.02, metal),
-        strut([-length / 2, height, 0], [length / 2, height, 0], 0.02, metal),
-        strut([-length / 2, 0.2, 0], [length / 2, 0.2, 0], 0.02, metal),
-        strut([-length / 2, 0.02, -0.3], [-length / 2, 0.14, 0.3], 0.018, metal),
-        strut([length / 2, 0.02, -0.3], [length / 2, 0.14, 0.3], 0.018, metal),
-        part(
-            new BoxGeometry(length - 0.2, 0.55, 0.015),
-            PALETTE.brand,
-            new Matrix4().makeTranslation(0, 0.62, 0.02),
-            false,
-        ),
+/** The counter of the stand, across its front: how far out it stands, how wide and how deep it is, its height. */
+const COUNTER = { front: 1.3, half: 1.3, depth: 0.7, height: 0.86 };
+
+function counterCloth() {
+    const { front, half, depth, height } = COUNTER;
+    const folds = (across: number) => Math.sin(across * 43) * 0.6 + Math.sin(across * 71 + 1) * 0.4;
+
+    return [
+        sheet(30, 1, (across, up) => ({
+            place: [half * (1 - across * 2), up ? height : 0.05, -front - (up ? 0 : 0.05 + 0.035 * folds(across))],
+            print: printAt(STAND_PRINT.counter, across, up),
+            tone: up ? 1.1 : 0.45 + 0.2 * folds(across),
+        })),
+        sheet(8, 1, (across, up) => ({
+            place: [half + (up ? 0 : 0.05 + 0.03 * folds(across)), up ? height : 0.05, -front + depth * (1 - across)],
+            print: printAt(STAND_PRINT.red, 0, 0),
+            tone: up ? 0.9 : 0.35 + 0.15 * folds(across),
+        })),
+        sheet(1, 1, (across, up) => ({
+            place: [half * (1 - across * 2), height, -front + depth * up],
+            print: printAt(STAND_PRINT.canvas, 0, 0),
+            tone: 1,
+        })),
     ];
+}
 
-    for (let bar = 1; bar < 9; bar++) {
-        const x = -length / 2 + (bar * length) / 9;
+/** What is served at the counter: water, cups, oranges and bananas, and a bin past it. */
+function provisions() {
+    const [top, front] = [COUNTER.height, -COUNTER.front];
+    const parts: BufferGeometry[] = [];
+    // The bulbs strung over the counter are drawn, not worked out: what they would light is painted lighter.
+    const lit = (color: string) => new Color(color).multiplyScalar(1.7);
+    const add = (geometry: BufferGeometry, color: string, x: number, y: number, z: number) =>
+        parts.push(part(geometry, lit(color), new Matrix4().makeTranslation(x, y, z), false));
 
-        parts.push(strut([x, 0.2, 0], [x, height, 0], 0.009, metal));
+    for (const x of [-0.98, -0.56]) {
+        // A keg of water: its lid, its tap.
+        add(new CylinderGeometry(0.17, 0.15, 0.4, 12, 1, true), '#3b86dc', x, top + 0.24, front + 0.36);
+        add(new CylinderGeometry(0.13, 0.18, 0.07, 12), '#f1eee6', x, top + 0.47, front + 0.36);
+        add(new CylinderGeometry(0.16, 0.16, 0.04, 12, 1, true), '#f1eee6', x, top + 0.03, front + 0.36);
+        add(new BoxGeometry(0.05, 0.05, 0.08), '#e8432f', x, top + 0.12, front + 0.18);
     }
 
-    return mergeGeometries(parts).applyMatrix4(matrix);
+    for (let cup = 0; cup < 18; cup++) {
+        const [row, column] = [cup % 3, Math.floor(cup / 3)];
+
+        add(
+            new CylinderGeometry(0.042, 0.03, 0.1, 6),
+            '#fbf8f1',
+            -0.28 + column * 0.115,
+            top + 0.05,
+            front + 0.12 + row * 0.13,
+        );
+    }
+
+    // Two crates tipped towards the runners.
+    for (const [x, color] of [
+        [0.62, '#ff9a2e'],
+        [1.04, '#ffd83d'],
+    ] as const) {
+        const crate = new Matrix4()
+            .makeTranslation(x, top + 0.12, front + 0.3)
+            .multiply(new Matrix4().makeRotationX(-0.42));
+
+        parts.push(part(new BoxGeometry(0.38, 0.12, 0.42), lit('#9a7547'), crate));
+
+        for (let fruit = 0; fruit < 9; fruit++) {
+            const [across, deep] = [(fruit % 3) - 1, Math.floor(fruit / 3) - 1];
+
+            parts.push(
+                part(
+                    color === '#ff9a2e' ? ball(0.066) : new TorusGeometry(0.085, 0.022, 4, 5, 2.4).rotateX(-0.9),
+                    lit(color),
+                    crate.clone().multiply(new Matrix4().makeTranslation(across * 0.115, 0.08, deep * 0.12)),
+                    false,
+                ),
+            );
+        }
+    }
+
+    add(new CylinderGeometry(0.2, 0.16, 0.56, 10, 1, true), '#3a3e45', 1.98, 0.28, front + 0.5);
+    add(new CylinderGeometry(0.21, 0.21, 0.05, 10, 1, true), PALETTE.brand, 1.98, 0.56, front + 0.5);
+
+    return parts;
+}
+
+/** The bulbs strung along the two sides of the stand that the runners see, one between each two scallops. */
+function standBulbs() {
+    const { half, eave, drop } = STAND;
+    const [reach, height] = [half + 0.1, eave - drop - 0.05];
+    const along = Array.from({ length: SCALLOPS - 1 }, (_, bulb) => reach * (1 - (2 * (bulb + 1)) / SCALLOPS));
+
+    return [...along.map((x): Vec3 => [x, height, -reach]), ...along.map((z): Vec3 => [reach, height, z])];
+}
+
+function printAt([left, bottom, width, height]: number[], across: number, up: number): [number, number] {
+    return [left + width * across, bottom + height * up];
+}
+
+/** A crowd barrier, two and a half metres of it, and the banners tied over both its faces: `named`, or plain. */
+function barrier(named: boolean, matrix: Matrix4) {
+    const [half, height, round, metal] = [1.2, 1.08, 0.14, '#9aa0a8'];
+    const parts = [
+        strut([-half + round, height, 0], [half - round, height, 0], 0.02, metal),
+        strut([-half, 0.2, 0], [half, 0.2, 0], 0.02, metal),
+    ];
+
+    for (const end of [-half, half]) {
+        const inside = end - Math.sign(end) * round;
+
+        parts.push(
+            strut([end, 0.12, 0], [end, height - round, 0], 0.02, metal),
+            strut([end, height - round, 0], [inside, height, 0], 0.02, metal),
+            strut([end, 0.02, -0.3], [end, 0.14, 0], 0.018, metal),
+            strut([end, 0.14, 0], [end, 0.02, 0.3], 0.018, metal),
+        );
+    }
+
+    for (let bar = 1; bar < 9; bar++) {
+        const x = -half + (bar * half) / 4.5;
+
+        parts.push(strut([x, 0.2, 0], [x, height, 0], 0.009, metal, 3));
+    }
+
+    // The name as it is printed up the left side of the arch.
+    const [from, to] = [NAME.from - 0.3, NAME.to + 0.3].map((along) => along / ARCH_LENGTH);
+    const banners = [-1, 1].map((face) =>
+        sheet(1, 1, (across, up) => ({
+            place: [face * (across - 0.5) * (half * 2 - 0.16), 0.3 + up * 0.66, face * 0.03],
+            print: named ? [from + (to - from) * across, 0.09 + up * 0.82] : [from, 0.5],
+            tone: 0.36 + 0.2 * up,
+        })).applyMatrix4(matrix),
+    );
+
+    return { frame: mergeGeometries(parts).applyMatrix4(matrix), banners };
+}
+
+/**
+ * A sheet of cloth modelled on a grid. `at` gives each of its corners from its shares across, from left to right for
+ * who looks at it, and up: where it is, what is printed there, and how light it is.
+ */
+function sheet(
+    columns: number,
+    rows: number,
+    at: (across: number, up: number) => { place: Vec3; print: [number, number]; tone: number },
+) {
+    const geometry = new PlaneGeometry(1, 1, columns, rows);
+    const [position, uv] = [geometry.getAttribute('position'), geometry.getAttribute('uv')];
+    const colors = new Float32Array(position.count * 3);
+
+    for (let index = 0; index < position.count; index++) {
+        const { place, print, tone } = at(uv.getX(index), uv.getY(index));
+
+        position.setXYZ(index, ...place);
+        uv.setXY(index, ...print);
+        colors.fill(tone, index * 3, index * 3 + 3);
+    }
+
+    geometry.setAttribute('color', new BufferAttribute(colors, 3));
+    geometry.computeVertexNormals();
+
+    return geometry;
+}
+
+/** Something small and round, or a bag: few faces, shaded as if there were many. */
+function ball(radius: number) {
+    const geometry = new IcosahedronGeometry(radius, 0);
+    const [position, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')];
+    const outward = new Vector3();
+
+    for (let index = 0; index < position.count; index++) {
+        normal.setXYZ(index, ...outward.fromBufferAttribute(position, index).normalize().toArray());
+    }
+
+    return geometry;
 }
 
 /** A rod from one point to another, for everything made of poles, bars and ropes. */
-function strut(from: Vec3, to: Vec3, radius: number, color: ColorRepresentation) {
+function strut(from: Vec3, to: Vec3, radius: number, color: ColorRepresentation, sides = 5) {
     const [start, end] = [new Vector3(...from), new Vector3(...to)];
     const along = end.clone().sub(start);
 
     return part(
-        new CylinderGeometry(radius, radius, along.length(), 5, 1, true),
+        new CylinderGeometry(radius, radius, along.length(), sides, 1, true),
         color,
         new Matrix4().compose(
             start.clone().add(end).multiplyScalar(0.5),
@@ -1283,140 +1464,257 @@ function strut(from: Vec3, to: Vec3, radius: number, color: ColorRepresentation)
     );
 }
 
-/** Pixels of an arch's skin per metre, along the arch and around its tube, and the printed logo's height in metres. */
-const SKIN = { along: 136, around: 74 };
-const LOGO_HEIGHT = 1.14;
-
 /** The material of what is manufactured: coloured per vertex like the rest, but rounded where it is round. */
 function roundedMaterial() {
     return airy(new MeshLambertMaterial({ vertexColors: true }));
 }
 
-/** The skin of an inflatable arch: the event's red, sewn in panels, its name and its logo printed along it. */
+/** The material of printed cloth, which gives back a `glow` of its own colours: it never goes black against the light. */
+function printedMaterial(map: Texture, glow: number, ...patches: Patch[]) {
+    return airy(
+        new MeshLambertMaterial({ map, vertexColors: true, emissive: '#fff4ec', emissiveIntensity: glow }),
+        PRINT,
+        ...patches,
+    );
+}
+
+/** The skin of an inflatable arch: the event's red, darker at the feet, its name up both sides and its logo at the crown. */
 export function archSkin(logo: HTMLImageElement | null) {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
+    return painted(2048, 256, (context, width, height) => {
+        const along = width / ARCH_LENGTH;
+        const around = height / (Math.PI * 2 * ARCH.tube * PRINTED);
+        const middle = height / 2;
 
-    canvas.width = 2048;
-    canvas.height = 256;
+        context.fillStyle = '#ab0c0f';
+        context.fillRect(0, 0, width, height);
 
-    if (context) {
-        const fabric = context.createLinearGradient(0, 0, 0, canvas.height);
+        for (const mirror of [false, true]) {
+            context.save();
 
-        fabric.addColorStop(0.25, '#570709');
-        fabric.addColorStop(0.44, '#cc1916');
-        fabric.addColorStop(0.54, '#b00c0f');
-        fabric.addColorStop(0.75, '#5e0606');
-        context.fillStyle = fabric;
-        context.fillRect(0, 0, canvas.width, canvas.height);
+            if (mirror) {
+                context.translate(width, 0);
+                context.scale(-1, 1);
+            }
 
-        for (let seam = 0; seam <= 16; seam++) {
-            context.fillStyle = 'rgba(0, 0, 0, 0.32)';
-            context.fillRect((seam * canvas.width) / 16 - 2, 0, 4, canvas.height);
-            context.fillStyle = 'rgba(255, 255, 255, 0.08)';
-            context.fillRect((seam * canvas.width) / 16 + 3, 0, 5, canvas.height);
+            // Dark up to the knee, then stripes at the slant of the logo.
+            for (const [from, to, color] of [
+                [-1, 1.05, '#4d0709'],
+                [1.05, 1.19, PALETTE.paper],
+                [1.29, 1.34, PALETTE.paper],
+            ] as const) {
+                const slant = 0.16 * along;
+
+                context.fillStyle = color;
+                context.beginPath();
+                context.moveTo(from * along - slant, 0);
+                context.lineTo(to * along - slant, 0);
+                context.lineTo(to * along + slant, height);
+                context.lineTo(from * along + slant, height);
+                context.fill();
+            }
+
+            context.restore();
         }
 
-        context.fillStyle = PALETTE.paper;
-        context.textAlign = 'center';
-        context.textBaseline = 'middle';
+        // The crown is white all the way round, as the logo is drawn for, and set off by a line of ink.
+        const crown = PANEL.crown * along;
 
-        // The event's name up both sides.
-        context.font = '800 90px "Barlow Condensed", "Arial Narrow", sans-serif';
+        context.fillStyle = PALETTE.ink;
+        context.fillRect((width - crown) / 2 - 9, 0, crown + 18, height);
+        context.fillStyle = '#ffffff';
+        context.fillRect((width - crown) / 2, 0, crown, height);
 
-        for (const along of [0.275, 0.725]) {
-            context.fillText('LA PERDRILAISE', canvas.width * along, canvas.height * 0.51, canvas.width * 0.32);
+        // The cloth gathers at its seams.
+        const next = sequence(29);
+
+        for (const seam of archSeams()) {
+            for (let fold = 0; fold < 26; fold++) {
+                const [reach, y] = [(0.1 + next() * 0.24) * along * (fold % 2 ? 1 : -1), next() * height];
+
+                context.fillStyle = next() < 0.6 ? 'rgba(20, 0, 0, 0.1)' : 'rgba(255, 255, 255, 0.07)';
+                context.beginPath();
+                context.moveTo(seam * along, y - 3);
+                context.lineTo(seam * along + reach, y + (next() - 0.5) * 8);
+                context.lineTo(seam * along, y + 3);
+                context.fill();
+            }
+
+            context.fillStyle = 'rgba(20, 0, 0, 0.4)';
+            context.fillRect(seam * along - 1.5, 0, 3, height);
         }
 
         if (logo) {
-            // The skin is stretched more along the arch than around it: the logo is drawn wide to come out true.
-            const [width, height] = [
-                (LOGO_HEIGHT * SKIN.along * logo.naturalWidth) / logo.naturalHeight,
-                LOGO_HEIGHT * SKIN.around,
-            ];
-            // At the crown, where the arch runs level and the logo stands upright.
-            const [x, y] = [canvas.width / 2 - width / 2, canvas.height / 2 - height / 2];
+            const tall = 1.24;
+            const [wide, high] = [(tall * along * logo.naturalWidth) / logo.naturalHeight, tall * around];
 
-            context.fillStyle = '#ffffff';
-            context.beginPath();
-            context.rect(x - 12, y - 5, width + 24, height + 10);
-            context.fill();
-            context.drawImage(logo, x, y, width, height);
+            context.drawImage(logo, (width - wide) / 2, middle - high / 2, wide, high);
         }
-    }
 
-    const texture = new CanvasTexture(canvas);
+        context.fillStyle = PALETTE.paper;
+        context.textBaseline = 'middle';
+        context.font = '800 138px "Barlow Condensed", "Arial Narrow", sans-serif';
 
-    texture.colorSpace = SRGBColorSpace;
-    texture.anisotropy = 4;
+        for (const from of NAMED_FROM) {
+            context.save();
+            context.translate(from * along, middle * 1.04);
+            // Fitted to its length whatever the face, so the seams stay between the letters.
+            context.scale(((NAME.to - NAME.from) * along) / context.measureText('LA PERDRILAISE').width, 1);
+            context.fillText('LA PERDRILAISE', 0, 0);
+            context.restore();
+        }
+    });
+}
+
+/** The cloths of the feather flags side by side: each in its race's colour, with its logo and its name running up. */
+function flagPrints(flags: RaceFlag[], emblems: (HTMLImageElement | null)[]) {
+    const [wide, high] = [144, 560];
+    const scale = high / (FEATHER.top - FEATHER.foot);
+    const texture = painted(wide * flags.length, high, (context) => {
+        flags.forEach((flag, index) => {
+            const emblem = emblems[index] ?? null;
+            const ink = readableOn(flag.color);
+            const level = (height: number) => (FEATHER.top - height) * scale;
+
+            context.save();
+            context.beginPath();
+            context.rect(index * wide, 0, wide, high);
+            context.clip();
+            context.translate(index * wide, 0);
+            context.fillStyle = flag.color;
+            context.fillRect(0, 0, wide, high);
+
+            // The ridges of the logo rise behind the name, tone on tone.
+            context.fillStyle = 'rgba(0, 0, 0, 0.2)';
+            ridge(context, -28, level(1.75), wide * 1.3, 138);
+            ridge(context, -8, level(1.35), wide * 1.3, 138);
+
+            if (emblem) {
+                // The logos are drawn for a white ground: a white band right across the cloth, at their own slant.
+                const width = wide * 0.8;
+                const height = (width * emblem.naturalHeight) / emblem.naturalWidth;
+                const [middle, lean] = [level(3.0), 8];
+                const edge = height / 2 + 3;
+
+                context.fillStyle = '#ffffff';
+                context.beginPath();
+                context.moveTo(0, middle - edge + lean);
+                context.lineTo(wide, middle - edge - lean);
+                context.lineTo(wide, middle + edge - lean);
+                context.lineTo(0, middle + edge + lean);
+                context.fill();
+                context.save();
+                context.clip();
+                context.drawImage(emblem, wide * 0.46 - width / 2, middle - height / 2, width, height);
+                context.restore();
+            }
+
+            // The hems: the sleeve of the pole, and a line of thread along the other sides.
+            context.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+            context.lineWidth = 10;
+            context.beginPath();
+            FEATHER_ROWS.forEach((height) =>
+                context.lineTo(wide * (1 - spread(height)[0] / FEATHER.width), level(height)),
+            );
+            context.stroke();
+            context.lineWidth = 2;
+            context.strokeRect(5, -9, wide * 2, high);
+
+            const [from, to] = emblem ? [1.12, 2.36] : [1.12, 3.3];
+
+            context.fillStyle = ink;
+            context.translate(wide * 0.47, level((from + to) / 2));
+            context.rotate(-Math.PI / 2);
+            context.font = `800 ${emblem ? 80 : 94}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+            context.textAlign = 'center';
+            context.textBaseline = 'middle';
+            context.fillText(flag.name.toUpperCase(), 0, 0, (to - from) * scale);
+            context.restore();
+        });
+    });
+
+    // One flag of the row at a time: `CLOTH` moves along it.
+    texture.repeat.set(1 / flags.length, 1);
 
     return texture;
 }
 
-/** The cloth of a feather flag: the race's colour, its logo at the head, its name running up it, a band at the foot. */
-function flagCloth(flag: RaceFlag, emblem: HTMLImageElement | null) {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    const ink = readableOn(flag.color);
+/** The outline of the mountain in the event's logo, filled down to its foot. */
+function ridge(context: CanvasRenderingContext2D, left: number, foot: number, width: number, height: number) {
+    context.beginPath();
 
-    canvas.width = 160;
-    canvas.height = 512;
+    for (const [x, y] of [
+        [0, -9],
+        [0, 0.43],
+        [0.15, 0.43],
+        [0.3, 0.56],
+        [0.46, 0.58],
+        [0.74, 1],
+        [0.94, 0.62],
+        [1, 0.56],
+        [1, -9],
+    ]) {
+        context.lineTo(left + x * width, foot - y * height);
+    }
 
-    if (context) {
-        context.fillStyle = flag.color;
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.fillStyle = ink;
-        context.globalAlpha = 0.9;
-        context.fillRect(0, canvas.height - 34, canvas.width, 12);
-        context.globalAlpha = 1;
+    context.fill();
+}
 
-        if (emblem) {
-            // Where the cloth is widest, on a white patch: the logos are drawn for a white ground.
-            const width = canvas.width * 0.62;
-            const height = (width * emblem.naturalHeight) / emblem.naturalWidth;
-            const [x, y] = [canvas.width * 0.44 - width / 2, canvas.height * 0.31 - height / 2];
+/** What is printed on the refreshment stand, laid out as `STAND_PRINT` says. */
+function standPrint(logo: HTMLImageElement | null) {
+    return painted(640, 256, (context, width, height) => {
+        context.fillStyle = PALETTE.canvas;
+        context.fillRect(0, 0, width, height);
+        context.fillStyle = '#980e10';
+        context.fillRect(width * 0.75, 0, width * 0.25, height);
+
+        // The front of the counter: the logo in the middle, on a white band at its slant.
+        const [wide, top] = [width * 0.6, height * 0.39];
+
+        context.fillStyle = '#980e10';
+        context.fillRect(0, top, wide, height);
+
+        if (logo) {
+            const tall = (height - top) * 0.86;
+            const broad = (tall * logo.naturalWidth) / logo.naturalHeight;
+            const [left, right] = [wide / 2 - broad * 0.75, wide / 2 + broad * 0.75];
 
             context.fillStyle = '#ffffff';
             context.beginPath();
-            context.rect(x - 5, y - 5, width + 10, height + 10);
+            context.moveTo(left + 22, top);
+            context.lineTo(right + 22, top);
+            context.lineTo(right - 22, height);
+            context.lineTo(left - 22, height);
             context.fill();
-            context.drawImage(emblem, x, y, width, height);
+            context.drawImage(logo, (wide - broad) / 2, top + (height - top) * 0.05, broad, tall);
         }
 
-        // The name runs up the cloth, below the logo when there is one.
-        context.fillStyle = ink;
-        context.translate(canvas.width * 0.42, canvas.height * (emblem ? 0.7 : 0.52));
-        context.rotate(-Math.PI / 2);
-        context.font = `800 ${emblem ? 64 : 78}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+        const sign = height * 0.375;
+
+        context.fillStyle = '#980e10';
+        context.fillRect(0, 0, width, sign);
+        context.fillStyle = PALETTE.paper;
+        context.fillRect(0, sign * 0.04, width, sign * 0.035);
+        context.font = `800 ${sign * 0.74}px "Barlow Condensed", "Arial Narrow", sans-serif`;
         context.textAlign = 'center';
         context.textBaseline = 'middle';
-        context.fillText(flag.name.toUpperCase(), 0, 0, canvas.height * (emblem ? 0.42 : 0.7));
-    }
-
-    const texture = new CanvasTexture(canvas);
-
-    texture.colorSpace = SRGBColorSpace;
-    texture.anisotropy = 4;
-
-    return texture;
+        context.fillText('RAVITAILLEMENT', width / 2, sign * 0.46, width - 80);
+    });
 }
 
-/** A word painted on a board or a banner, in the site's display face once it has loaded. */
-function lettering(label: string, background: string, color: string) {
+/** A picture drawn in code. */
+function painted(
+    width: number,
+    height: number,
+    paint: (context: CanvasRenderingContext2D, width: number, height: number) => void,
+) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
 
-    canvas.width = 1024;
-    canvas.height = label.length > 10 ? 160 : 256;
+    canvas.width = width;
+    canvas.height = height;
 
     if (context) {
-        context.fillStyle = background;
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.fillStyle = color;
-        context.font = `800 ${canvas.height * 0.7}px "Barlow Condensed", "Arial Narrow", sans-serif`;
-        context.textAlign = 'center';
-        context.textBaseline = 'middle';
-        context.fillText(label.toUpperCase(), canvas.width / 2, canvas.height * 0.54, canvas.width - 80);
+        paint(context, width, height);
     }
 
     const texture = new CanvasTexture(canvas);

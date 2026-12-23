@@ -168,7 +168,52 @@ export const GRASS: Patch = {
     },
 };
 
-/** Folds start at the pole and run down the cloth of a flag: they travel along it as the runner goes by. */
+/** Printed cloth gives back some of its own print, as shaded as the rest, without looking its picture up twice. */
+export const PRINT: Patch = {
+    key: 'print',
+    fragment: { emissivemap_fragment: 'totalEmissiveRadiance *= diffuseColor.rgb;' },
+};
+
+/** Taut coated cloth full of air: it takes the sky at its edges, a soft glint of the sun, and one of the headlamp. */
+export const INFLATED: Patch = {
+    key: 'inflated',
+    uniforms: light,
+    vertex: {
+        envmap_pars_vertex: /* glsl */ `
+            uniform vec3 skyLight;
+            uniform vec3 keyLight;
+            uniform vec3 keyWay;
+            uniform vec3 beamLight;
+            uniform vec3 beamWay;
+            varying vec3 vSheer;
+            varying vec3 vGloss;
+        `,
+        envmap_vertex: /* glsl */ `
+            ${sheer('').envmap_vertex}
+
+            vec3 outside = inverseTransformDirection(transformedNormal, viewMatrix);
+            float facing = max(-dot(airWay, outside), 0.0);
+
+            vGloss = 0.1 * skyLight * pow(1.0 - facing, 3.0)
+                + 0.16 * keyLight * pow(max(dot(outside, normalize(keyWay - airWay)), 0.0), 14.0)
+                + 0.14 * beamLight * smoothstep(0.8, 0.98, dot(airWay, beamWay)) * pow(facing, 24.0);
+            // Cloth painted darker is duller too: a banner hung flat would turn white all at once.
+            vGloss *= color.r * color.r;
+        `,
+    },
+    fragment: {
+        envmap_pars_fragment: /* glsl */ `
+            varying vec3 vSheer;
+            varying vec3 vGloss;
+        `,
+        envmap_fragment: `${sheer('0.2').envmap_fragment}\noutgoingLight += vGloss;`,
+    },
+};
+
+/**
+ * Folds start at the pole and run down the cloth of a flag: they travel along it as the runner goes by. Its geometry
+ * holds, for depth, how far each point is from the pole. Flags are printed side by side on one picture, in order.
+ */
 export const CLOTH: Patch = {
     key: 'cloth',
     uniforms: light,
@@ -180,17 +225,21 @@ export const CLOTH: Patch = {
             varying float vFold;
         `,
         beginnormal_vertex: /* glsl */ `
-            float fold = position.y * 2.3 + position.x * 6.5 - airWind * 1.7;
-            float slack = 0.1 * position.x;
+            float gust = airWind * 1.7 + float(gl_InstanceID) * 2.1;
+            float fold = position.y * 2.3 + position.x * 6.5 - gust;
+            float ripple = position.x * 9.0 - position.y * 5.0 - gust * 1.6;
+            float slack = 0.13 * position.z;
             vec3 objectNormal = normalize(vec3(
-                -0.1 * sin(fold) - 6.5 * slack * cos(fold),
-                -2.3 * slack * cos(fold),
+                -0.1 * sin(fold) - slack * (6.5 * cos(fold) + 2.7 * cos(ripple)),
+                -slack * (2.3 * cos(fold) - 1.5 * cos(ripple)),
                 1.0
             ));
         `,
         begin_vertex: /* glsl */ `
-            vec3 transformed = position + vec3(0.0, 0.0, slack * sin(fold));
-            vFold = cos(fold);
+            vec3 transformed = vec3(position.xy, slack * (sin(fold) + 0.3 * sin(ripple)));
+
+            vFold = 0.7 * cos(fold) + 0.3 * cos(ripple);
+            vMapUv.x += float(gl_InstanceID) * mapTransform[0][0];
         `,
         envmap_vertex: sheer('').envmap_vertex,
     },
@@ -199,7 +248,7 @@ export const CLOTH: Patch = {
             varying vec3 vSheer;
             varying float vFold;
         `,
-        color_fragment: 'diffuseColor.rgb *= 0.86 + 0.24 * vFold;',
+        color_fragment: 'diffuseColor.rgb *= 0.82 + 0.32 * vFold;',
         envmap_fragment: sheer('0.5').envmap_fragment,
     },
 };
@@ -214,7 +263,7 @@ export const HALO: Patch = {
         project_vertex: /* glsl */ `
             vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
 
-            mvPosition.xy += position.xy;
+            mvPosition.xy += position.xy * instanceMatrix[0].x;
             gl_Position = projectionMatrix * mvPosition;
         `,
     },

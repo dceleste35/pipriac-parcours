@@ -84,6 +84,15 @@ Asked on 2026-12-22: improve the look of the home page further, as light as poss
 - [x] The framing is worked out for each window shape (`framing.ts`, tested): under 1024 px, in a window wider than tall, the site header cut the start arch and the title covered it
 - [x] On a 360 px phone the date holds on one line, and so do the two registration buttons
 
+## Step 9 — Arches, flags and refreshment stand, for the same weight
+
+Asked on 2026-12-23: improve the look of the arches, the flags and the refreshment stand, as light as possible.
+
+- [x] Arches swollen panel by panel between their seams, which fall between the letters of the name; a white crown for the logo, stripes at the feet, a soft glint of the sun and of the headlamp
+- [x] The name printed on the barriers' banners, cut out of the arch's own picture and drawn with it; the timing mat, which the path hid, is gone
+- [x] Flags with the shape of a feather flag, the logo on a white band across the cloth, the ridges of the event's logo behind the name; all of them drawn in two calls instead of two each
+- [x] Refreshment stand facing the runners: a sagging canvas, a scalloped valance, a counter with the logo, water, cups and fruit, a string of bulbs, and its light on the grass
+
 ## Review notes (2026-12-15)
 
 - [x] The 6th edition runs over two days: `SITE_EVENT_END_DATE` (default 2027-04-04) and `formatEventDates` show "3 et 4 avril 2027"; the countdown still runs to the first day
@@ -165,3 +174,18 @@ Asked on 2026-12-22: improve the look of the home page further, as light as poss
 - Where the time went: the shadow map was redrawn at every frame, for 35 to 40 % of a daytime frame on a desktop. The haze, first worked out for every pixel, made the phone scene 57 % dearer than before the step; worked out at the corners of the faces, with one texture less on the path and unlit lamps skipped, that fell to about 10 %.
 - Looked at every stop in Chrome at 360, 390, 820, 1180 and 1440 px, in two windows wider than tall under 1024 px (834 x 759 and 1000 x 700), on a phone on its side, in Safari's engine (iOS simulator, iPhone 18 Pro), and along the made-up path and a looped course. The plain page for reduced motion still loads nothing of the scene.
 - Not measured on a real phone, nor on an old laptop.
+
+### Arches, flags and refreshment stand (step 9, 2026-12-23)
+
+- Cost measured on an Apple M6, old and new scene side by side on one test page, at 1440 x 828 (full detail) and 390 x 772 (light detail). Graphics time is a timer query around twenty-four frames, best of four tries, over five positions of the run:
+
+  | | Desktop before | Desktop after | Phone before | Phone after |
+  | --- | --- | --- | --- | --- |
+  | Graphics time a frame, worst | 0.55 ms | 0.55 ms | 0.13 ms | 0.13 ms |
+  | Draw calls, worst | 80 | 70 | 55 | 47 |
+  | Triangles, worst | 52,200 | 52,600 | 29,600 | 29,700 |
+
+  The script grew by 2.5 kB gzipped (159.8 to 162.3 kB). The painted pictures hold as many pixels as before, and nothing new is downloaded.
+- A fresh reviewer compared both versions: the new one won on all three objects. Their points were taken up: seams cut the letters, banners were too bright, black feet made the arch hover, the stand looked pasted on the ground, the logo's ground stuck out of the flags' white band.
+- Looked at in the browser on the home page at 1440 x 900 and 375 x 812, and on the test page at 834 x 687, at 1000 x 628, along the made-up path, with no race at all, and with ten flags, some with a missing logo. A shader error only shows in a browser: one was found this way.
+- Not measured on a real phone; not looked at in Safari's engine.
