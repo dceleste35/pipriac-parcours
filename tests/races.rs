@@ -30,15 +30,30 @@ async fn a_race_has_its_own_page(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn a_race_page_carries_its_course(app: Application) -> laravel::Result<()> {
+async fn a_race_page_carries_its_visible_course(app: Application) -> laravel::Result<()> {
     let course = Course::from_gpx(include_str!("fixtures/short-loop.gpx")).expect("the fixture is valid GPX");
-    create!(Race::factory() { slug: "10-km", course: (course.clone()) }).await?;
+    create!(Race::factory() { slug: "10-km", course: (course.clone()), course_visible: true }).await?;
 
     app.get("/courses/10-km")
         .await
         .assert_inertia()
         .equals("race.course.distance_km", course.distance_km)
         .has_count("race.course.track", course.track.len());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_race_keeps_its_course_hidden_by_default(app: Application) -> laravel::Result<()> {
+    let course = Course::from_gpx(include_str!("fixtures/short-loop.gpx")).expect("the fixture is valid GPX");
+    create!(Race::factory() { slug: "10-km", course, gpx_path: "courses/secret/10-km.gpx" }).await?;
+
+    app.get("/courses/10-km")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("race.course", json!(null))
+        .equals("race.gpx_url", json!(null));
 
     Ok(())
 }

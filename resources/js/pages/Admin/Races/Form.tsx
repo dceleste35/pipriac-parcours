@@ -1,6 +1,14 @@
 import { Form, Head } from '@inertiajs/react';
 
-import { DeleteButton, FileInput, SelectInput, SubmitBar, TextArea, TextInput } from '../../../components/admin/fields';
+import {
+    DeleteButton,
+    FileInput,
+    SelectInput,
+    SubmitBar,
+    TextArea,
+    TextInput,
+    ToggleForm,
+} from '../../../components/admin/fields';
 import { formatDistance } from '../../../components/RaceCard';
 import { AdminLayout } from '../../../layouts/AdminLayout';
 import type { RaceDetail } from '../../../types';
@@ -126,14 +134,27 @@ export default function RaceForm({ race }: { race: RaceDetail | null }) {
                     <section className="mt-14 max-w-3xl border-t border-ink-line pt-8">
                         <h2 className="display text-3xl">Parcours</h2>
                         {race.course ? (
-                            <p className="mt-3 text-lg">
-                                {formatDistance(race.course.distance_km)} km, +
-                                {Math.round(race.course.elevation_gain_m)} m de dénivelé positif. La carte 3D est
-                                affichée sur la page de la course.
-                            </p>
+                            <>
+                                <p className="mt-3 mb-5 text-lg">
+                                    {formatDistance(race.course.distance_km)} km, +
+                                    {Math.round(race.course.elevation_gain_m)} m de dénivelé positif.
+                                </p>
+                                <ToggleForm
+                                    action={`${address}/course`}
+                                    name="visible"
+                                    label="Afficher le parcours sur le site"
+                                    checked={race.course_visible}
+                                    hint={
+                                        race.course_visible
+                                            ? 'Tout le monde voit la carte 3D, le dénivelé et le fichier GPX.'
+                                            : 'Le parcours est masqué : ni carte 3D, ni dénivelé, ni fichier GPX sur le site.'
+                                    }
+                                />
+                            </>
                         ) : (
                             <p className="mt-3 text-lg text-paper-dim">
-                                Pas encore de parcours. Envoyez un fichier GPX pour afficher la carte 3D.
+                                Pas encore de parcours. Envoyez un fichier GPX : il reste masqué tant que vous ne
+                                l’affichez pas.
                             </p>
                         )}
 

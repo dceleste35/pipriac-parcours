@@ -1,6 +1,8 @@
 use laravel::http::UploadedFile;
 use laravel::model::update;
 use laravel::prelude::*;
+use laravel::storage;
+use laravel::str;
 use laravel::validation::invalid;
 
 use crate::actions;
@@ -19,6 +21,16 @@ pub struct CourseUpload {
     pub gpx: UploadedFile,
 }
 
+#[laravel::input]
+#[validate(authenticated)]
+pub struct CourseVisibility {
+    #[validate(
+        required.message("Choisissez si le parcours est visible."),
+        invalid = "Choisissez si le parcours est visible."
+    )]
+    pub visible: bool,
+}
+
 pub async fn store(race: Race, Valid(form): Valid<CourseUpload>) -> laravel::Result<Redirect> {
     let bytes = form.gpx.bytes().await?;
     let slug = race.slug.clone();
@@ -34,7 +46,7 @@ pub async fn store(race: Race, Valid(form): Valid<CourseUpload>) -> laravel::Res
     media::delete(previous.as_deref()).await?;
     let gpx_path = form
         .gpx
-        .store_as("courses", format!("{slug}.gpx"))
+        .store_as(private_directory(), format!("{slug}.gpx"))
         .disk(media::DISK)
         .await?;
     update!(race { gpx_path }).await?;
@@ -42,13 +54,47 @@ pub async fn store(race: Race, Valid(form): Valid<CourseUpload>) -> laravel::Res
     Ok(redirect!(races::edit, &race).with("status", "Le parcours a été enregistré."))
 }
 
+pub async fn update(mut race: Race, Valid(form): Valid<CourseVisibility>) -> laravel::Result<Redirect> {
+    let mut gpx_path = race.gpx_path.clone();
+
+    // Visitors may have kept the file's address while the course was visible, so hiding it moves the file.
+    if race.course_visible
+        && !form.visible
+        && let Some(current) = &gpx_path
+    {
+        let hidden = format!("{}/{}.gpx", private_directory(), race.slug);
+        storage::disk(media::DISK)?.move_to(current, &hidden).await?;
+        gpx_path = Some(hidden);
+    }
+
+    update!(race {
+        gpx_path,
+        course_visible: form.visible
+    })
+    .await?;
+
+    let status = if form.visible {
+        "Le parcours est visible sur le site."
+    } else {
+        "Le parcours est masqué."
+    };
+
+    Ok(redirect!(races::edit, &race).with("status", status))
+}
+
 pub async fn destroy(mut race: Race) -> laravel::Result<Redirect> {
     media::delete(race.gpx_path.as_deref()).await?;
     update!(race {
         gpx_path: None::<String>,
-        course: None::<Course>
+        course: None::<Course>,
+        course_visible: false
     })
     .await?;
 
     Ok(redirect!(races::edit, &race).with("status", "Le parcours a été retiré."))
+}
+
+/// The disk is public, so a file is kept from visitors by an address nobody can guess.
+fn private_directory() -> String {
+    format!("courses/{}", str::random(40))
 }
