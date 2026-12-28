@@ -49,11 +49,11 @@ The date, place, edition number and registration link of the next edition are se
 
 ## The runner view
 
-The home page opens on a run through a dark fir forest, drawn with Three.js in the site's own palette: scrolling moves the runner along a path, the run stops at each section of the page, and the sky goes from day to night. The path takes the shape and the climbs of the longest course in the database, sent by the server as a 64-point outline; without any course it follows a made-up path. The scene is fetched only when it runs. Besides its script it only loads the logos printed on the arches and the flags: textures and shadows are painted in code. Browsers without WebGL 2, and visitors who asked for reduced motion, get the same sections as a plain page.
+The home page opens on a run through a dark fir forest, drawn with Three.js in the site's own palette: scrolling moves the runner along a path, the run stops at each section of the page, and the sky goes from day to night. The path takes the shape and the climbs of the longest course shown on the site, sent by the server as a 64-point outline; without any it follows a made-up path. The scene is fetched only when it runs. Besides its script it only loads the logos printed on the arches and the flags: textures and shadows are painted in code. Browsers without WebGL 2, and visitors who asked for reduced motion, get the same sections as a plain page.
 
 ## Courses and the 3D map
 
-A race gets its course from a GPX file, uploaded in the admin or attached from the command line:
+A race gets its course from a GPX file, uploaded in the admin or attached from the command line. The course stays hidden from visitors until the switch on the race's admin page shows it:
 
 ```sh
 laravel course:import color-run path/to/course.gpx

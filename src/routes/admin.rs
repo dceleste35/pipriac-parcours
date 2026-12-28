@@ -8,6 +8,7 @@ pub fn routes(route: &mut Router) {
 
     resource!(races).except([Action::Show]);
     route.post("/races/{race}/course", race_courses::store);
+    route.put("/races/{race}/course", race_courses::update);
     route.delete("/races/{race}/course", race_courses::destroy);
 
     resource!(program_items).except([Action::Show]);

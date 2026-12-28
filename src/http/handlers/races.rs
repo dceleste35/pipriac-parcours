@@ -10,7 +10,7 @@ pub async fn show(race: Race) -> laravel::Result<Page> {
         .get()
         .await?;
 
-    let race = race.detail().await?;
+    let race = race.public_detail().await?;
     let head = Head::new().title(&race.summary.name).description(&race.summary.tagline);
 
     head::merge(match &race.summary.logo_url {

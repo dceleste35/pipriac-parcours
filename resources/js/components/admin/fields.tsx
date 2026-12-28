@@ -148,6 +148,53 @@ export function SubmitBar({ processing, cancelHref }: { processing: boolean; can
     );
 }
 
+interface ToggleProps {
+    action: string;
+    name: string;
+    label: string;
+    checked: boolean;
+    hint?: string;
+}
+
+/** A switch that saves as soon as it is flipped. */
+export function ToggleForm({ action, name, label, checked, hint }: ToggleProps) {
+    return (
+        <Form action={action} method="put" options={{ preserveScroll: true }}>
+            {({ errors, processing }) => (
+                <div className="flex flex-col gap-1.5">
+                    <input type="hidden" name={name} value={String(!checked)} />
+                    <button
+                        type="submit"
+                        role="switch"
+                        aria-checked={checked}
+                        aria-describedby={describedBy(name, errors[name], hint)}
+                        disabled={processing}
+                        className="flex min-h-11 items-center gap-3 self-start font-semibold disabled:opacity-60"
+                    >
+                        <span
+                            aria-hidden="true"
+                            className={`flex h-7 w-12 shrink-0 items-center rounded-full border p-1 transition-colors ${checked ? 'justify-end border-brand bg-brand' : 'justify-start border-paper-dim bg-ink'}`}
+                        >
+                            <span className="h-4.5 w-4.5 rounded-full bg-paper" />
+                        </span>
+                        {label}
+                    </button>
+                    {hint && (
+                        <p id={`${name}-hint`} className="text-sm text-paper-dim">
+                            {hint}
+                        </p>
+                    )}
+                    {errors[name] && (
+                        <p id={`${name}-error`} className="text-sm font-semibold text-brand-bright">
+                            {errors[name]}
+                        </p>
+                    )}
+                </div>
+            )}
+        </Form>
+    );
+}
+
 interface DeleteProps {
     action: string;
     label: string;

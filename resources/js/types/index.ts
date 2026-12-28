@@ -75,7 +75,9 @@ export interface RaceDetail extends RaceSummary {
     description: string;
     record: string | null;
     gpx_url: string | null;
+    /** Null on the public pages while the course is hidden. */
     course: Course | null;
+    course_visible: boolean;
 }
 
 export interface ProgramEntry {

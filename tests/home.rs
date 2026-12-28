@@ -21,15 +21,21 @@ async fn the_home_page_lists_the_races_in_display_order(app: Application) -> lar
 }
 
 #[laravel::test]
-async fn the_home_page_carries_the_outline_of_the_longest_course(app: Application) -> laravel::Result<()> {
+async fn the_home_page_carries_the_outline_of_the_longest_visible_course(app: Application) -> laravel::Result<()> {
     let short = Course::from_gpx(include_str!("fixtures/short-loop.gpx")).expect("the fixture is valid GPX");
     let long = Course {
         distance_km: short.distance_km * 2.0,
         ..short.clone()
     };
+    let hidden = Course {
+        distance_km: short.distance_km * 3.0,
+        ..short.clone()
+    };
 
-    create!(Race::factory() { slug: "color-run", course: (short) }).await?;
-    create!(Race::factory() { slug: "10-km", name: "10 km", color: "#fd6204", course: (long) }).await?;
+    create!(Race::factory() { slug: "color-run", course: (short), course_visible: true }).await?;
+    create!(Race::factory() { slug: "10-km", name: "10 km", color: "#fd6204", course: (long), course_visible: true })
+        .await?;
+    create!(Race::factory() { name: "Trail 18K", course: (hidden) }).await?;
     create!(Race::factory() { name: "Kids Run" }).await?;
 
     app.get("/")

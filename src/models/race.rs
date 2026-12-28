@@ -25,6 +25,9 @@ pub struct Race {
     pub registration_url: Option<String>,
     pub gpx_path: Option<String>,
     pub course: Option<Course>,
+    /// Whether visitors may see the course. The association keeps it to itself until it says otherwise.
+    #[default]
+    pub course_visible: bool,
     #[default]
     pub position: i32,
     pub created_at: Timestamp,
@@ -70,10 +73,11 @@ impl Race {
         Ok(summaries)
     }
 
-    /// The course the home page's runner view follows: the longest one, which has the most shape to offer.
+    /// The course the home page's runner view follows: the longest one visitors may see, which has the most shape to offer.
     pub fn runner_course(races: &[Race]) -> Option<RunnerCourse> {
         races
             .iter()
+            .filter(|race| race.course_visible)
             .filter_map(|race| {
                 let course = race.course.as_ref()?;
                 let outline = course.outline(OUTLINE_POINTS);
@@ -84,6 +88,7 @@ impl Race {
             .map(|(_, race, outline)| RunnerCourse { race, outline })
     }
 
+    /// Everything the association recorded, a hidden course included: for the admin only.
     pub async fn detail(&self) -> laravel::Result<RaceDetail> {
         Ok(RaceDetail {
             summary: self.summary().await?,
@@ -91,7 +96,20 @@ impl Race {
             record: self.record.clone(),
             gpx_url: media::url(self.gpx_path.as_deref()).await?,
             course: self.course.clone(),
+            course_visible: self.course_visible,
         })
+    }
+
+    /// What visitors may know of the race: a hidden course never leaves the server.
+    pub async fn public_detail(&self) -> laravel::Result<RaceDetail> {
+        let mut detail = self.detail().await?;
+
+        if !self.course_visible {
+            detail.gpx_url = None;
+            detail.course = None;
+        }
+
+        Ok(detail)
     }
 }
 
@@ -129,6 +147,7 @@ pub struct RaceDetail {
     pub record: Option<String>,
     pub gpx_url: Option<String>,
     pub course: Option<Course>,
+    pub course_visible: bool,
 }
 
 /// What the home page's runner view needs: whose course it is and its outline (see `Course::outline`).
